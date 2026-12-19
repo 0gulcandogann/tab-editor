@@ -1,4 +1,5 @@
-import { emptyMeasure, restBeat, type Beat, type Duration, type Measure, type Note, type Score } from './model'
+import { emptyMeasure, restBeat, type Beat, type Duration, type Measure, type Note, type Placement, type Score, type Section, type TimeSig } from './model'
+import { effectiveTimeSig, readingOrder } from './order'
 
 export type NoteFlag = 'hammerPull' | 'vibrato' | 'dead' | 'tieFromPrev' | 'letRing'
 
@@ -15,6 +16,15 @@ export type Edit =
   | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
   | { type: 'setTuning'; tuning: number[] }
   | { type: 'setKeySignature'; keySignature: number }
+  | { type: 'addSection'; sectionId: string; name: string; measureId: string; placementId: string; at: number }
+  | { type: 'renameSection'; sectionId: string; name: string }
+  | { type: 'placeSection'; sectionId: string; placementId: string; at: number }
+  | { type: 'movePlacement'; placementId: string; to: number }
+  | { type: 'removePlacement'; placementId: string }
+  | { type: 'setRepeat'; placementId: string; repeat: number }
+  | { type: 'unlinkPlacement'; placementId: string; sectionId: string }
+  | { type: 'deleteMeasure'; measureId: string }
+  | { type: 'setTimeSignature'; measureId: string; timeSignature: TimeSig }
 
 export const MAX_FRET = 24
 
@@ -35,6 +45,27 @@ function beatOf(score: Score, measureId: string, index: number): Beat {
   if (!b) throw new RangeError(`no beat ${index} in measure ${measureId}`)
   return b
 }
+
+function sectionOf(score: Score, id: string): Section {
+  const sec = score.sections.find(x => x.id === id)
+  if (!sec) throw new Error(`unknown section ${id}`)
+  return sec
+}
+
+function placementIndex(score: Score, id: string): number {
+  const i = score.songOrder.findIndex(p => p.id === id)
+  if (i === -1) throw new Error(`unknown placement ${id}`)
+  return i
+}
+
+function assertNewIds(score: Score, ids: { section?: string; placement?: string; measure?: string }) {
+  if (ids.section && score.sections.some(x => x.id === ids.section)) throw new Error(`section ${ids.section} exists`)
+  if (ids.placement && score.songOrder.some(x => x.id === ids.placement)) throw new Error(`placement ${ids.placement} exists`)
+  if (ids.measure && score.measures.some(x => x.id === ids.measure)) throw new Error(`measure ${ids.measure} exists`)
+}
+
+const clampIndex = (i: number, len: number) => Math.max(0, Math.min(Math.trunc(i), len))
+const VALID_DEN = [1, 2, 4, 8, 16, 32]
 
 function noteOf(score: Score, measureId: string, index: number, string: number): Note | undefined {
   return beatOf(score, measureId, index).notes.find(n => n.string === string)
@@ -121,6 +152,85 @@ export function applyEdit(score: Score, edit: Edit): Score {
       if (!Number.isInteger(edit.keySignature) || edit.keySignature < -7 || edit.keySignature > 7) throw new RangeError(`key signature ${edit.keySignature} out of range`)
       s.keySignature = edit.keySignature
       break
+    case 'addSection': {
+      assertNewIds(s, { section: edit.sectionId, placement: edit.placementId, measure: edit.measureId })
+      const name = edit.name.trim()
+      if (!name) throw new RangeError('empty section name')
+      s.measures.push(emptyMeasure(edit.measureId))
+      s.sections.push({ id: edit.sectionId, name, measureIds: [edit.measureId] })
+      s.songOrder.splice(clampIndex(edit.at, s.songOrder.length), 0, { id: edit.placementId, sectionId: edit.sectionId, repeat: 1 })
+      break
+    }
+    case 'renameSection': {
+      const name = edit.name.trim()
+      if (!name) throw new RangeError('empty section name')
+      sectionOf(s, edit.sectionId).name = name
+      break
+    }
+    case 'placeSection': {
+      sectionOf(s, edit.sectionId)
+      assertNewIds(s, { placement: edit.placementId })
+      s.songOrder.splice(clampIndex(edit.at, s.songOrder.length), 0, { id: edit.placementId, sectionId: edit.sectionId, repeat: 1 })
+      break
+    }
+    case 'movePlacement': {
+      const [p] = s.songOrder.splice(placementIndex(s, edit.placementId), 1) as [Placement]
+      s.songOrder.splice(clampIndex(edit.to, s.songOrder.length), 0, p)
+      break
+    }
+    case 'removePlacement': {
+      const i = placementIndex(s, edit.placementId)
+      if (s.songOrder.length === 1) throw new RangeError('the song needs at least one placement')
+      const [p] = s.songOrder.splice(i, 1) as [Placement]
+      if (!s.songOrder.some(x => x.sectionId === p.sectionId)) {
+        const sec = sectionOf(s, p.sectionId)
+        s.sections = s.sections.filter(x => x !== sec)
+        s.measures = s.measures.filter(m => !sec.measureIds.includes(m.id))
+      }
+      break
+    }
+    case 'setRepeat': {
+      if (!Number.isInteger(edit.repeat) || edit.repeat < 1 || edit.repeat > 16) throw new RangeError(`repeat ${edit.repeat} out of range`)
+      s.songOrder[placementIndex(s, edit.placementId)]!.repeat = edit.repeat
+      break
+    }
+    case 'unlinkPlacement': {
+      const p = s.songOrder[placementIndex(s, edit.placementId)]!
+      if (s.songOrder.filter(x => x.sectionId === p.sectionId).length < 2) throw new RangeError('section is not linked')
+      assertNewIds(s, { section: edit.sectionId })
+      const src = sectionOf(s, p.sectionId)
+      const measureIds = src.measureIds.map((mid, i) => {
+        const id = `${edit.sectionId}.${i}`
+        assertNewIds(s, { measure: id })
+        const copy = structuredClone(measureOf(s, mid))
+        copy.id = id
+        copy.voices.forEach(v => v.beats.forEach((b, j) => (b.id = `${id}.${j}`)))
+        s.measures.push(copy)
+        return id
+      })
+      s.sections.push({ id: edit.sectionId, name: `${src.name} (copy)`, measureIds })
+      p.sectionId = edit.sectionId
+      break
+    }
+    case 'deleteMeasure': {
+      measureOf(s, edit.measureId)
+      const sec = s.sections.find(x => x.measureIds.includes(edit.measureId))
+      if (!sec) throw new Error(`measure ${edit.measureId} is in no section`)
+      if (sec.measureIds.length === 1) throw new RangeError('a section needs at least one measure')
+      sec.measureIds = sec.measureIds.filter(id => id !== edit.measureId)
+      s.measures = s.measures.filter(m => m.id !== edit.measureId)
+      break
+    }
+    case 'setTimeSignature': {
+      const { num, den } = edit.timeSignature
+      if (!Number.isInteger(num) || num < 1 || num > 32 || !VALID_DEN.includes(den)) throw new RangeError(`time signature ${num}/${den} invalid`)
+      const m = measureOf(s, edit.measureId)
+      const at = readingOrder(s).findIndex(r => r.measureId === edit.measureId)
+      const before = at > 0 ? effectiveTimeSig(s, at - 1) : { num: 4, den: 4 }
+      if (before.num === num && before.den === den) delete m.timeSignature
+      else m.timeSignature = { num, den }
+      break
+    }
   }
   return s
 }
