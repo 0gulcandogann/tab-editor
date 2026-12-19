@@ -1,0 +1,86 @@
+import type { Beat, Note, Score } from '../core/model'
+import { effectiveTimeSig, readingOrder } from '../core/order'
+import type { Cursor } from '../editor/cursor'
+import { TAB, TIME_SIG_WIDTH, type TabLayout } from './tabLayout'
+
+const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+export const noteName = (midi: number) => NOTE_NAMES[((midi % 12) + 12) % 12]!
+
+function fretLabel(n: Note): string {
+  if (n.dead) return 'x'
+  if (n.tieFromPrev) return `(${n.fret})`
+  return String(n.fret)
+}
+
+function marks(n: Note): string[] {
+  return [n.hammerPull && 'h', n.slide && '/', n.bend && 'b', n.vibrato && '~'].filter((m): m is string => !!m)
+}
+
+function stem(beat: Beat, x: number, yTop: number): string {
+  if (beat.rest || beat.duration.value === 1) return ''
+  const len = beat.duration.value === 2 ? 14 : 26
+  let s = `<line class="t-stem" x1="${x}" x2="${x}" y1="${yTop}" y2="${yTop + len}"/>`
+  const flags = Math.max(0, Math.log2(beat.duration.value) - 2)
+  for (let f = 0; f < flags; f++) {
+    const y = yTop + len - f * 5
+    s += `<line class="t-stem" x1="${x}" x2="${x + 7}" y1="${y}" y2="${y - 4}"/>`
+  }
+  for (let d = 0; d < beat.duration.dots; d++) s += `<circle class="t-dot" cx="${x + 5 + d * 4}" cy="${yTop + len - 3}" r="1.6"/>`
+  if (beat.duration.tuplet) s += `<text class="t-mark" x="${x}" y="${yTop + len + 11}" text-anchor="middle">${beat.duration.tuplet.n}</text>`
+  return s
+}
+
+export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | null): string {
+  const refs = readingOrder(score)
+  const strings = score.tuning.length
+  const lastY = (strings - 1) * TAB.stringGap
+  let out = `<svg class="tab" xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">`
+
+  for (const sys of layout.systems) {
+    const top = sys.y + TAB.topPad
+    const yOf = (s: number) => top + s * TAB.stringGap
+    const last = sys.measures[sys.measures.length - 1]
+    const end = last ? last.x + last.width : TAB.clefWidth
+
+    for (let s = 0; s < strings; s++) out += `<line class="t-line" x1="0" x2="${end}" y1="${yOf(s)}" y2="${yOf(s)}"/>`
+    // TAB clef and string names
+    const mid = top + lastY / 2
+    ;['T', 'A', 'B'].forEach((ch, i) => (out += `<text class="t-clef" x="10" y="${mid - 14 + i * 14 + 4}" text-anchor="middle">${ch}</text>`))
+    score.tuning.forEach((midi, s) => (out += `<text class="t-string" x="30" y="${yOf(s) + 3.5}">${noteName(midi + score.capo)}</text>`))
+    out += `<line class="t-bar" x1="${TAB.clefWidth}" x2="${TAB.clefWidth}" y1="${top}" y2="${top + lastY}"/>`
+
+    for (const m of sys.measures) {
+      const right = m.x + m.width
+      if (m.fill !== 'full') out += `<rect class="t-${m.fill}" x="${m.x}" y="${top}" width="${m.width}" height="${lastY}"/>`
+      out += `<line class="t-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + lastY}"/>`
+      out += `<text class="t-num t-measure" x="${m.x + 3}" y="${top - 18}">${m.ref + 1}</text>`
+      if (m.showTimeSig) {
+        const ts = effectiveTimeSig(score, m.ref)
+        const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
+        out += `<text class="t-ts" x="${tx}" y="${top + lastY * 0.4}" text-anchor="middle">${ts.num}</text>`
+        out += `<text class="t-ts" x="${tx}" y="${top + lastY * 0.9}" text-anchor="middle">${ts.den}</text>`
+      }
+    }
+
+    for (const bb of sys.beats) {
+      const id = refs[bb.ref]!.measureId
+      const beat = score.measures.find(m => m.id === id)!.voices[0]!.beats[bb.beat]!
+      const isCur = !!cursor && cursor.ref === bb.ref && cursor.beat === bb.beat
+      if (beat.palmMute) out += `<text class="t-pm" x="${bb.x}" y="${top - 6}" text-anchor="middle">PM</text>`
+      for (const n of beat.notes) {
+        const y = yOf(n.string)
+        const label = fretLabel(n)
+        const w = Math.max(14, label.length * 8)
+        const onCur = isCur && cursor!.string === n.string
+        out += `<rect class="${onCur ? 't-cur' : 't-bg'}" x="${bb.x - w / 2}" y="${y - 7}" width="${w}" height="14" rx="3"/>`
+        out += `<text class="${onCur ? 't-curtxt' : 't-num'}" x="${bb.x}" y="${y + 4.5}" text-anchor="middle">${label}</text>`
+        marks(n).forEach((mk, i) => (out += `<text class="t-mark" x="${bb.x + w / 2 + 2 + i * 6}" y="${y - 3}">${mk}</text>`))
+      }
+      if (isCur && !beat.notes.some(n => n.string === cursor!.string)) {
+        out += `<rect class="t-cur" x="${bb.x - 7}" y="${yOf(cursor!.string) - 7}" width="14" height="14" rx="3"/>`
+      }
+      out += stem(beat, bb.x, top + lastY + 10)
+    }
+  }
+  return out + '</svg>'
+}
