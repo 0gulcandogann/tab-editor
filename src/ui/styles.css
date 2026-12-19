@@ -97,3 +97,19 @@ svg.tab { display: block; font-family: var(--mono); }
 .s-rep-thick, .s-rep-dot { fill: var(--ink); }
 .s-rep-count { fill: var(--ink); font-family: var(--mono); font-size: 11px; font-weight: 700; }
 .s-double { stroke: var(--ink-60); }
+
+/* sidebar rows */
+.sec[data-placement] { align-items: center; gap: 6px; cursor: grab; }
+.sec[data-placement] .sec-name { flex: 1; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sec-linked { color: var(--accent); font-size: 11px; }
+.sec-ops { display: none; gap: 2px; }
+.sec[data-placement]:hover .sec-ops, .sec.on .sec-ops { display: inline-flex; }
+.sec-ops button { border: 0; background: none; color: var(--ink-60); font: inherit; font-size: 12px; padding: 0 4px; border-radius: 4px; cursor: pointer; }
+.sec-ops button:hover { background: var(--ink-10); color: var(--ink); }
+.sec input[data-role="rename"] { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--accent); border-radius: 4px; padding: 1px 4px; outline: none; }
+.sec.add { cursor: pointer; }
+.sec.add:hover { color: var(--ink); }
+.add-menu { margin: 4px 6px; border: 1px solid var(--ink-15); border-radius: 6px; background: var(--paper); display: flex; flex-direction: column; padding: 4px; }
+.add-menu button { border: 0; background: none; text-align: left; font: inherit; color: var(--ink-70); padding: 5px 8px; border-radius: 4px; cursor: pointer; }
+.add-menu button:hover { background: var(--accent-12); color: var(--ink); }
+.add-menu button[data-op="add-new"] { color: var(--accent); }

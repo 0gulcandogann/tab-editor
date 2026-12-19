@@ -2,6 +2,7 @@ import { createStore, type Store } from '../core/store'
 import { createScore } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
+import { mountSidebar } from './sidebar'
 
 /** Major key names for key signatures -7..7. */
 const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
@@ -74,6 +75,12 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   const tuningSel = $<HTMLSelectElement>('select[data-action="tuning"]')
   const keySel = $<HTMLSelectElement>('select[data-action="key"]')
   const themeBtn = $<HTMLButtonElement>('[data-action="theme"]')
+  const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
+    store,
+    getCursorRef: () => cursor.ref,
+    jumpTo: ref => { pending = null; cursor = { ...cursor, ref, beat: 0 }; render() },
+    signal,
+  })
 
   function render() {
     const score = store.get()
@@ -86,14 +93,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     editor.innerHTML = renderTabSvg(score, layoutTab(score, width), cursor)
 
     const ref = refs[cursor.ref]
-    const placementId = ref?.placementId
-    $<HTMLElement>('[data-role="sections"]').innerHTML = score.songOrder
-      .map(p => {
-        const sec = score.sections.find(s => s.id === p.sectionId)
-        const name = sec ? esc(sec.name) : '?'
-        return `<div class="sec${p.id === placementId ? ' on' : ''}">${name} <small>${sec?.measureIds.length ?? 0}${p.repeat > 1 ? ` ×${p.repeat}` : ''}</small></div>`
-      })
-      .join('') + '<div class="sec add" title="coming soon">+ add section</div>'
+    sidebar.render()
     const section = score.sections.find(s => s.id === ref?.sectionId)
     $<HTMLElement>('[data-role="section-title"]').textContent = section?.name ?? ''
 
