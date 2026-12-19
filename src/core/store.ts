@@ -1,0 +1,56 @@
+import { applyEdit, type Edit } from './edits'
+import type { Score } from './model'
+
+export const HISTORY_LIMIT = 500
+
+export interface Store {
+  get(): Score
+  /** Applies all edits as one history entry. All-or-nothing: if one throws, nothing changes. */
+  apply(edits: Edit[]): void
+  undo(): void
+  redo(): void
+  canUndo(): boolean
+  canRedo(): boolean
+  subscribe(fn: (s: Score) => void): () => void
+}
+
+export function createStore(initial: Score): Store {
+  let current = initial
+  const past: Score[] = []
+  let future: Score[] = []
+  const subs = new Set<(s: Score) => void>()
+  const emit = () => subs.forEach(fn => fn(current))
+
+  return {
+    get: () => current,
+    apply(edits) {
+      if (edits.length === 0) return
+      const next = edits.reduce(applyEdit, current)
+      past.push(current)
+      if (past.length > HISTORY_LIMIT) past.shift()
+      future = []
+      current = next
+      emit()
+    },
+    undo() {
+      const prev = past.pop()
+      if (!prev) return
+      future.push(current)
+      current = prev
+      emit()
+    },
+    redo() {
+      const next = future.pop()
+      if (!next) return
+      past.push(current)
+      current = next
+      emit()
+    },
+    canUndo: () => past.length > 0,
+    canRedo: () => future.length > 0,
+    subscribe(fn) {
+      subs.add(fn)
+      return () => subs.delete(fn)
+    },
+  }
+}
