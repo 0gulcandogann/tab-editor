@@ -106,7 +106,7 @@ test('setTimeSignature carries forward and cleans up duplicates', () => {
   s = apply(s, { type: 'addMeasure', sectionId, at: 1, measureId: 'M2' }, { type: 'addMeasure', sectionId, at: 2, measureId: 'M3' })
   let t = apply(s, { type: 'setTimeSignature', measureId: 'M2', timeSignature: { num: 7, den: 8 } })
   expect([0, 1, 2].map(i => effectiveTimeSig(t, i))).toEqual([{ num: 4, den: 4 }, { num: 7, den: 8 }, { num: 7, den: 8 }])
-  t = apply(t, { type: 'setTimeSignature', measureId: 'M3', timeSignature: { num: 7, den: 8 } })
+  expect(() => apply(t, { type: 'setTimeSignature', measureId: 'M3', timeSignature: { num: 7, den: 8 } })).toThrow(RangeError)
   expect(t.measures.find(m => m.id === 'M3')!.timeSignature).toBeUndefined()
   t = apply(t, { type: 'setTimeSignature', measureId: 'M2', timeSignature: { num: 4, den: 4 } })
   expect(t.measures.find(m => m.id === 'M2')!.timeSignature).toBeUndefined()
@@ -119,5 +119,76 @@ test('store: a refused edit records nothing', () => {
   const s = createScore()
   const store = createStore(s)
   expect(() => store.apply([{ type: 'removePlacement', placementId: first(s).placementId }])).toThrow(RangeError)
+  expect(store.canUndo()).toBe(false)
+})
+
+const meters = (s: Score) => readingOrder(s).map((_, i) => { const t = effectiveTimeSig(s, i); return `${t.num}/${t.den}` })
+
+test('a section keeps its own meter wherever it is placed (linked Chorus after a 7/8 Verse)', () => {
+  let s = createScore()
+  s = apply(s,
+    { type: 'addSection', sectionId: 'C', name: 'Chorus', measureId: 'C1', placementId: 'PC', at: 1 },
+    { type: 'addSection', sectionId: 'V', name: 'Verse', measureId: 'V1', placementId: 'PV', at: 2 },
+    { type: 'setTimeSignature', measureId: 'V1', timeSignature: { num: 7, den: 8 } },
+    { type: 'placeSection', sectionId: 'C', placementId: 'PC2', at: 3 })
+  expect(meters(s)).toEqual(['4/4', '4/4', '7/8', '4/4'])
+  // resetting the first Riff to 3/4 and back never changes other placements
+  const riff = s.measures[0]!.id
+  s = apply(s, { type: 'setTimeSignature', measureId: riff, timeSignature: { num: 3, den: 4 } })
+  expect(meters(s)).toEqual(['3/4', '4/4', '7/8', '4/4'])
+  s = apply(s, { type: 'setTimeSignature', measureId: riff, timeSignature: { num: 4, den: 4 } })
+  expect(meters(s)).toEqual(['4/4', '4/4', '7/8', '4/4'])
+})
+
+test('a new section takes the meter in effect where it is inserted, and keeps it', () => {
+  let s = createScore()
+  s = apply(s, { type: 'setTimeSignature', measureId: s.measures[0]!.id, timeSignature: { num: 3, den: 4 } })
+  s = apply(s, { type: 'addSection', sectionId: 'V', name: 'Verse', measureId: 'V1', placementId: 'PV', at: 1 })
+  expect(meters(s)).toEqual(['3/4', '3/4'])
+  s = apply(s, { type: 'removePlacement', placementId: s.songOrder[0]!.id })
+  expect(meters(s)).toEqual(['3/4'])
+})
+
+test('moving a 7/8 section does not re-meter the section after it', () => {
+  let s = createScore()
+  s = apply(s,
+    { type: 'addSection', sectionId: 'V', name: 'Verse', measureId: 'V1', placementId: 'PV', at: 1 },
+    { type: 'setTimeSignature', measureId: 'V1', timeSignature: { num: 7, den: 8 } },
+    { type: 'addSection', sectionId: 'C', name: 'Chorus', measureId: 'C1', placementId: 'PC', at: 2 })
+  expect(meters(s)).toEqual(['4/4', '7/8', '7/8'])
+  s = apply(s, { type: 'movePlacement', placementId: 'PV', to: 2 })
+  expect(meters(s)).toEqual(['4/4', '7/8', '7/8'])
+})
+
+test('deleting a measure that carries a meter change keeps the change for the bars after it', () => {
+  let s = createScore()
+  const sec = s.sections[0]!.id
+  s = apply(s,
+    { type: 'addMeasure', sectionId: sec, at: 1, measureId: 'M2' },
+    { type: 'addMeasure', sectionId: sec, at: 2, measureId: 'M3' },
+    { type: 'setTimeSignature', measureId: 'M2', timeSignature: { num: 7, den: 8 } })
+  s = apply(s, { type: 'deleteMeasure', measureId: 'M2' })
+  expect(meters(s)).toEqual(['4/4', '7/8'])
+  // deleting the first measure moves its meter to the new first measure
+  let t = createScore()
+  const tsec = t.sections[0]!.id
+  t = apply(t, { type: 'setTimeSignature', measureId: t.measures[0]!.id, timeSignature: { num: 5, den: 4 } }, { type: 'addMeasure', sectionId: tsec, at: 1, measureId: 'N2' })
+  t = apply(t, { type: 'deleteMeasure', measureId: t.sections[0]!.measureIds[0]! })
+  expect(t.measures.find(m => m.id === 'N2')!.timeSignature).toEqual({ num: 5, den: 4 })
+})
+
+test('a measure inserted at the start of a section takes over the section meter', () => {
+  let s = createScore()
+  const sec = s.sections[0]!.id
+  s = apply(s, { type: 'setTimeSignature', measureId: s.measures[0]!.id, timeSignature: { num: 6, den: 8 } })
+  s = apply(s, { type: 'addMeasure', sectionId: sec, at: 0, measureId: 'M0' })
+  expect(meters(s)).toEqual(['6/8', '6/8'])
+  expect(s.measures.find(m => m.id === 'M0')!.timeSignature).toEqual({ num: 6, den: 8 })
+})
+
+test('setTimeSignature that changes nothing is refused (no empty undo step)', () => {
+  const s = createScore()
+  const store = createStore(s)
+  expect(() => store.apply([{ type: 'setTimeSignature', measureId: s.measures[0]!.id, timeSignature: { num: 4, den: 4 } }])).toThrow(RangeError)
   expect(store.canUndo()).toBe(false)
 })

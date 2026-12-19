@@ -6,7 +6,8 @@ import type { Store } from '../core/store'
 export interface SidebarDeps {
   store: Store
   getCursorRef(): number
-  jumpTo(ref: number): void
+  /** Moves the cursor to `ref`; `keepBeat` keeps the beat index (clamped by the app). */
+  jumpTo(ref: number, keepBeat?: boolean): void
   signal: AbortSignal
 }
 
@@ -25,6 +26,17 @@ export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): vo
   /** Applies edits; a refused edit (RangeError etc.) is ignored. */
   function tryApply(edits: Edit[]): boolean {
     try { store.apply(edits); return true } catch { return false }
+  }
+
+  /** Applies a structural edit and keeps the cursor on the same music (its placement and offset). */
+  function applyKeepingCursor(edits: Edit[]) {
+    const before = store.get()
+    const ref = deps.getCursorRef()
+    const cur = readingOrder(before)[ref]
+    const offset = cur ? ref - firstRefOf(before, cur.placementId) : 0
+    if (!tryApply(edits) || !cur) return
+    const start = firstRefOf(store.get(), cur.placementId)
+    if (start >= 0) deps.jumpTo(start + offset, true)
   }
 
   function render() {
@@ -95,8 +107,8 @@ export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): vo
       if (!p) return
       if (op === 'repeat-inc' && p.repeat < 16) tryApply([{ type: 'setRepeat', placementId: p.id, repeat: p.repeat + 1 }])
       if (op === 'repeat-dec' && p.repeat > 1) tryApply([{ type: 'setRepeat', placementId: p.id, repeat: p.repeat - 1 }])
-      if (op === 'unlink') tryApply([{ type: 'unlinkPlacement', placementId: p.id, sectionId: newId() }])
-      if (op === 'remove') tryApply([{ type: 'removePlacement', placementId: p.id }])
+      if (op === 'unlink') applyKeepingCursor([{ type: 'unlinkPlacement', placementId: p.id, sectionId: newId() }])
+      if (op === 'remove') applyKeepingCursor([{ type: 'removePlacement', placementId: p.id }])
       return
     }
     if (placementId && t.closest('.sec-name')) {
@@ -139,7 +151,7 @@ export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): vo
     const to = store.get().songOrder.findIndex(p => p.id === row.dataset.placement)
     const id = dragId
     dragId = null
-    if (to >= 0 && id !== row.dataset.placement) tryApply([{ type: 'movePlacement', placementId: id, to }])
+    if (to >= 0 && id !== row.dataset.placement) applyKeepingCursor([{ type: 'movePlacement', placementId: id, to }])
   }, { signal })
   el.addEventListener('dragend', () => { dragId = null }, { signal })
 

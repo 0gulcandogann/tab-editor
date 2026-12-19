@@ -81,7 +81,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
     store,
     getCursorRef: () => cursor.ref,
-    jumpTo: ref => { pending = null; cursor = { ...cursor, ref, beat: 0 }; render() },
+    jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...cursor, ref, beat: keepBeat ? cursor.beat : 0 }; render() },
     signal,
   })
 

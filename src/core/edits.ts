@@ -64,6 +64,29 @@ function assertNewIds(score: Score, ids: { section?: string; placement?: string;
   if (ids.measure && score.measures.some(x => x.id === ids.measure)) throw new Error(`measure ${ids.measure} exists`)
 }
 
+const sameSig = (a: TimeSig, b: TimeSig) => a.num === b.num && a.den === b.den
+
+/** The meter a measure plays in, from its own section only (sections carry their meter on their first measure). */
+function sectionMeterAt(score: Score, sec: Section, idx: number): TimeSig {
+  for (let i = idx; i >= 0; i--) {
+    const ts = score.measures.find(m => m.id === sec.measureIds[i])?.timeSignature
+    if (ts) return { ...ts }
+  }
+  // legacy: a section without a meter on its first measure plays what is in effect where it first appears
+  const at = readingOrder(score).findIndex(r => r.sectionId === sec.id)
+  return at >= 0 ? effectiveTimeSig(score, at) : { num: 4, den: 4 }
+}
+
+/** The meter in effect at songOrder index `at` (what a section inserted there would continue). */
+function meterAtPlacement(score: Score, at: number): TimeSig {
+  const refs = readingOrder(score)
+  if (refs.length === 0) return { num: 4, den: 4 }
+  if (at <= 0) return effectiveTimeSig(score, 0)
+  const prev = score.songOrder[Math.min(at, score.songOrder.length) - 1]!
+  const last = refs.map(r => r.placementId).lastIndexOf(prev.id)
+  return effectiveTimeSig(score, last)
+}
+
 const clampIndex = (i: number, len: number) => Math.max(0, Math.min(Math.trunc(i), len))
 const VALID_DEN = [1, 2, 4, 8, 16, 32]
 
@@ -139,8 +162,10 @@ export function applyEdit(score: Score, edit: Edit): Score {
       if (!section) throw new Error(`unknown section ${edit.sectionId}`)
       if (edit.measureId && s.measures.some(x => x.id === edit.measureId)) throw new Error(`measure ${edit.measureId} exists`)
       const m = emptyMeasure(edit.measureId)
-      s.measures.push(m)
       const at = Math.max(0, Math.min(edit.at, section.measureIds.length))
+      // a new first measure takes over the section's meter
+      if (at === 0 && section.measureIds.length > 0) m.timeSignature = sectionMeterAt(s, section, 0)
+      s.measures.push(m)
       section.measureIds.splice(at, 0, m.id)
       break
     }
@@ -156,7 +181,8 @@ export function applyEdit(score: Score, edit: Edit): Score {
       assertNewIds(s, { section: edit.sectionId, placement: edit.placementId, measure: edit.measureId })
       const name = edit.name.trim()
       if (!name) throw new RangeError('empty section name')
-      s.measures.push(emptyMeasure(edit.measureId))
+      const at = clampIndex(edit.at, s.songOrder.length)
+      s.measures.push({ ...emptyMeasure(edit.measureId), timeSignature: meterAtPlacement(s, at) })
       s.sections.push({ id: edit.sectionId, name, measureIds: [edit.measureId] })
       s.songOrder.splice(clampIndex(edit.at, s.songOrder.length), 0, { id: edit.placementId, sectionId: edit.sectionId, repeat: 1 })
       break
@@ -217,6 +243,14 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const sec = s.sections.find(x => x.measureIds.includes(edit.measureId))
       if (!sec) throw new Error(`measure ${edit.measureId} is in no section`)
       if (sec.measureIds.length === 1) throw new RangeError('a section needs at least one measure')
+      // keep the meter for the bars that follow: the next measure inherits the deleted one's meter
+      const idx = sec.measureIds.indexOf(edit.measureId)
+      const next = s.measures.find(m => m.id === sec.measureIds[idx + 1])
+      if (next && !next.timeSignature) {
+        const meter = sectionMeterAt(s, sec, idx)
+        const before = idx > 0 ? sectionMeterAt(s, sec, idx - 1) : null
+        if (!before || !sameSig(before, meter)) next.timeSignature = meter
+      }
       sec.measureIds = sec.measureIds.filter(id => id !== edit.measureId)
       s.measures = s.measures.filter(m => m.id !== edit.measureId)
       break
@@ -225,10 +259,15 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const { num, den } = edit.timeSignature
       if (!Number.isInteger(num) || num < 1 || num > 32 || !VALID_DEN.includes(den)) throw new RangeError(`time signature ${num}/${den} invalid`)
       const m = measureOf(s, edit.measureId)
-      const at = readingOrder(s).findIndex(r => r.measureId === edit.measureId)
-      const before = at > 0 ? effectiveTimeSig(s, at - 1) : { num: 4, den: 4 }
-      if (before.num === num && before.den === den) delete m.timeSignature
-      else m.timeSignature = { num, den }
+      const sec = s.sections.find(x => x.measureIds.includes(edit.measureId))
+      if (!sec) throw new Error(`measure ${edit.measureId} is in no section`)
+      const idx = sec.measureIds.indexOf(edit.measureId)
+      const want = { num, den }
+      if (sameSig(sectionMeterAt(s, sec, idx), want)) throw new RangeError('time signature unchanged')
+      // a section's first measure always carries its meter; later ones only where it changes
+      const before = idx > 0 ? sectionMeterAt(s, sec, idx - 1) : null
+      if (before && sameSig(before, want)) delete m.timeSignature
+      else m.timeSignature = want
       break
     }
   }

@@ -119,3 +119,16 @@ test('add menu: New section adds "Section 2" after the cursor and jumps to it; a
   s = app.store.get()
   expect(s.songOrder.map(p => p.sectionId)).toEqual([s.sections[0]!.id, s.sections[1]!.id, s.sections[0]!.id])
 })
+
+test('the cursor stays on the same music when rows above it are moved or removed', () => {
+  const { root } = songApp()
+  ;(rows(root)[1]!.querySelector('.sec-name') as HTMLElement).click() // Verse, bar 3
+  const onName = () => root.querySelector('.sec.on .sec-name')!.textContent
+  expect(onName()).toBe('Verse')
+  ev(rows(root)[2]!, 'dragstart'); ev(rows(root)[0]!, 'dragover'); ev(rows(root)[0]!, 'drop')
+  expect(onName()).toBe('Verse')
+  expect(pos(root)).toMatch(/^bar 5 ·/) // Riff (2) + Riff (2) now come before Verse
+  ;(rows(root)[0]!.querySelector('[data-op="remove"]') as HTMLElement).click()
+  expect(onName()).toBe('Verse')
+  expect(pos(root)).toMatch(/^bar 3 ·/)
+})
