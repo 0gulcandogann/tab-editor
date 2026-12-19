@@ -44,3 +44,12 @@ test('staffStep', () => {
   expect(staffStep({ letter: 0, octave: 4, alter: 0 })).toBe(-2)
   expect(staffStep({ letter: 0, octave: 3, alter: 0 })).toBe(-9)
 })
+
+test('keys with 6-7 accidentals spell E#, B#, Cb, Fb', () => {
+  expect(spell(65, 6)).toEqual({ letter: 2, octave: 4, alter: 1 })   // E#4 in F# major
+  expect(spell(65, 5)).toEqual({ letter: 3, octave: 4, alter: 0 })   // F4 in B major
+  expect(spell(60, 7)).toEqual({ letter: 6, octave: 3, alter: 1 })   // B#3 in C# major
+  expect(spell(59, -6)).toEqual({ letter: 0, octave: 4, alter: -1 }) // Cb4 in Gb major
+  expect(spell(64, -7)).toEqual({ letter: 3, octave: 4, alter: -1 }) // Fb4 in Cb major
+  expect(spell(64, -6)).toEqual({ letter: 2, octave: 4, alter: 0 })  // E4 in Gb major
+})

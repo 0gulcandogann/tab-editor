@@ -11,8 +11,8 @@ const { lineGap, headRx, headRy, stemLen } = NOTATION
 const STAFF_H = 4 * lineGap
 const BEAM_H = 4
 const BEAM_GAP = 6
-const SHARP_STEPS = [8, 5, 9, 6, 4, 7, 3] // F5 C5 G5 D5 A4 E5 B4
-const FLAT_STEPS = [3, 7, 4, 6, 2, 5, 1] // B4 E5 A4 D5 G4 C5 F4
+const SHARP_STEPS = [8, 5, 9, 6, 3, 7, 4] // F5 C5 G5 D5 A4 E5 B4
+const FLAT_STEPS = [4, 7, 3, 6, 2, 5, 1] // B4 E5 A4 D5 G4 C5 F4
 const ACC_GLYPH: Record<Exclude<Accidental, null>, string> = { sharp: '♯', flat: '♭', natural: '♮' }
 
 const r = (n: number) => Math.round(n * 100) / 100
@@ -61,7 +61,6 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
     for (const m of sys.measures) {
       const right = m.x + m.width
       out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
-      out += `<text class="n-measure" x="${m.x + 3}" y="${top - 12}">${m.ref + 1}</text>`
       const ts = effectiveTimeSig(score, m.ref)
       if (m.showTimeSig) {
         const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
@@ -90,6 +89,11 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
         const geom = sounding(beat) ? beatGeometry(sp.map((s, i) => ({ spelled: s, accidental: accs[bb.beat]![i] ?? null })), beat.duration.value, bb.x) : null
         return { bb, beat, geom, deadSteps, stepOfString }
       })
+
+      // measure number above the staff, or above the highest head
+      const heads = drawn.flatMap(d => d.geom?.heads ?? [])
+      const numY = Math.min(top - 12, ...heads.map(h => top + h.y - headRy - 6))
+      out += `<text class="n-measure" x="${m.x + 3}" y="${r(numY)}">${m.ref + 1}</text>`
 
       // beams: a group shares one stem direction and one flat beam line
       const groups = beamGroups(beats, ts)

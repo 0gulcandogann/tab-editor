@@ -111,3 +111,26 @@ test('tab svg includes the notation and has no hard-coded colors', () => {
   expect(svg).toContain('n-line')
   expect(svg).not.toMatch(/fill="#|stroke="#/)
 })
+
+test('key signature glyphs sit on the right staff steps (sharps F C G D A E B, flats B E A D G C F)', () => {
+  const ys = (k: number) => {
+    const s = applyEdit(createScore(), { type: 'setKeySignature', keySignature: k })
+    const layout = layoutTab(s, 1000)
+    const top = staffTop(layout.systems[0]!)
+    const svg = renderNotationSvg(s, layout, null)
+    return [...svg.matchAll(/class="n-acc n-keysig"[^>]*y="([-\d.]+)"/g)].map(m => Number(m[1]) - top - 4)
+  }
+  const y = (step: number) => (8 - step) * 4
+  expect(ys(7)).toEqual([8, 5, 9, 6, 3, 7, 4].map(y))
+  expect(ys(-7)).toEqual([4, 7, 3, 6, 2, 5, 1].map(y))
+})
+
+test('fret 24 on the high E string stays inside the first system', () => {
+  const s = measureOf(1, 4, { string: 0, fret: 24 })
+  const svg = svgOf(s)
+  const cy = Number(svg.match(/class="n-head"[^>]*cy="([-\d.]+)"/)![1])
+  expect(cy - NOTATION.headRy).toBeGreaterThanOrEqual(0)
+  const num = Number(svg.match(/class="n-measure"[^>]*y="([-\d.]+)"/)![1])
+  expect(num).toBeLessThan(cy - NOTATION.headRy)
+  expect(num).toBeGreaterThan(0)
+})

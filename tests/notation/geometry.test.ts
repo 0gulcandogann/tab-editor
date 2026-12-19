@@ -4,8 +4,8 @@ import type { Spelled } from '../../src/notation/pitch'
 const p = (letter: Spelled['letter'], octave: number): { spelled: Spelled; accidental: null } => ({ spelled: { letter, octave, alter: 0 }, accidental: null })
 
 test('constants', () => {
-  expect(NOTATION).toEqual({ lineGap: 8, above: 40, below: 64, headRx: 4.6, headRy: 3.5, stemLen: 28 })
-  expect(NOTATION_BLOCK).toBe(136)
+  expect(NOTATION).toEqual({ lineGap: 8, above: 72, below: 64, headRx: 4.6, headRy: 3.5, stemLen: 28 })
+  expect(NOTATION_BLOCK).toBe(168)
 })
 
 test('stepY: top line 0, bottom line 32, E4 at bottom', () => {

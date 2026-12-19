@@ -18,6 +18,11 @@ export function writtenPitch(score: Score, string: number, fret: number): number
 export function spell(midi: number, keySignature: number): Spelled {
   const pc = ((midi % 12) + 12) % 12
   const octave = Math.floor(midi / 12) - 1
+  // keys with 6-7 accidentals use E#, B#, Cb, Fb for their own scale notes
+  if (keySignature >= 6 && pc === 5) return { letter: 2, octave, alter: 1 }
+  if (keySignature >= 7 && pc === 0) return { letter: 6, octave: octave - 1, alter: 1 }
+  if (keySignature <= -6 && pc === 11) return { letter: 0, octave: octave + 1, alter: -1 }
+  if (keySignature <= -7 && pc === 4) return { letter: 3, octave, alter: -1 }
   const white = WHITE[pc]
   if (white !== undefined) return { letter: white, octave, alter: 0 }
   if (keySignature >= 0) return { letter: WHITE[pc - 1]!, octave, alter: 1 }
