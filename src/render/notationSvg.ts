@@ -5,6 +5,7 @@ import { measureAccidentals, type Accidental } from '../notation/accidentals'
 import { beamGroups } from '../notation/beaming'
 import { beatGeometry, NOTATION, stepY, type BeatGeom } from '../notation/geometry'
 import { spell, staffStep, writtenPitch } from '../notation/pitch'
+import { escText, placementMarks } from './sectionMarks'
 import { TAB, TIME_SIG_WIDTH, staffTop, type BeatBox, type TabLayout } from './tabLayout'
 
 const { lineGap, headRx, headRy, stemLen } = NOTATION
@@ -61,6 +62,7 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
     for (const m of sys.measures) {
       const right = m.x + m.width
       out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
+      out += placementMarks(m, top, top + STAFF_H, [top + 1.5 * lineGap, top + 2.5 * lineGap], m.ref === refs.length - 1)
       const ts = effectiveTimeSig(score, m.ref)
       if (m.showTimeSig) {
         const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
@@ -93,7 +95,23 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       // measure number above the staff, or above the highest head
       const heads = drawn.flatMap(d => d.geom?.heads ?? [])
       const numY = Math.min(top - 12, ...heads.map(h => top + h.y - headRy - 6))
-      out += `<text class="n-measure" x="${m.x + 3}" y="${r(numY)}">${m.ref + 1}</text>`
+      let numX = m.x + 3
+      let barY = numY
+      const ref = refs[m.ref]!
+      if (m.placementStart) {
+        const sec = score.sections.find(x => x.id === ref.sectionId)
+        const name = sec?.name ?? ''
+        const linked = score.songOrder.filter(p => p.sectionId === ref.sectionId).length > 1
+        const labelW = name.length * 6.6 + (linked ? 16 : 0)
+        // the label goes one line above the bar number, or beside it when there is no room above
+        const above = numY - 12 >= 10
+        const labelY = above ? numY - 12 : Math.max(numY, 10)
+        if (!above) { numX = m.x + 3 + labelW + 6; barY = labelY }
+        out += `<text class="s-label" x="${m.x + 3}" y="${r(labelY)}">${escText(name)}</text>`
+        if (linked) out += `<text class="s-linked" x="${r(m.x + 3 + name.length * 6.6 + 4)}" y="${r(labelY)}">⛓</text>`
+      }
+      out += `<text class="n-measure" x="${r(numX)}" y="${r(barY)}">${m.ref + 1}</text>`
+      if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${right - 2}" y="${r(barY)}" text-anchor="end">×${m.repeat}</text>`
 
       // beams: a group shares one stem direction and one flat beam line
       const groups = beamGroups(beats, ts)
