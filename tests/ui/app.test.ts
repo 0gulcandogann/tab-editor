@@ -129,6 +129,58 @@ test('key select applies setKeySignature and draws two sharps for D', () => {
   expect(sel.value).toBe('0')
 })
 
+test('time select sets 7/8 at the cursor measure and follows the cursor', () => {
+  const { root, app } = mount()
+  const sel = root.querySelector('select[data-action="time"]') as HTMLSelectElement
+  expect(sel.value).toBe('4/4')
+  press('Enter', { ctrlKey: true }) // bar 2
+  sel.value = '7/8'
+  sel.dispatchEvent(new Event('change', { bubbles: true }))
+  const s = app.store.get()
+  expect(s.measures.find(m => m.id === s.sections[0]!.measureIds[1])!.timeSignature).toEqual({ num: 7, den: 8 })
+  expect(sel.value).toBe('7/8')
+  press('ArrowLeft', { ctrlKey: true })
+  expect(sel.value).toBe('4/4')
+})
+
+test('time other… accepts 11/16 and rejects 4/3', () => {
+  const { root, app } = mount()
+  const sel = root.querySelector('select[data-action="time"]') as HTMLSelectElement
+  sel.value = 'other'
+  sel.dispatchEvent(new Event('change', { bubbles: true }))
+  let input = root.querySelector<HTMLInputElement>('input[data-role="time-input"]')!
+  input.value = '4/3'
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  expect(input.getAttribute('aria-invalid')).toBe('true')
+  expect(root.querySelector('input[data-role="time-input"]')).not.toBeNull()
+  input.value = '11/16'
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  expect(app.store.get().measures[0]!.timeSignature).toEqual({ num: 11, den: 16 })
+  expect(root.querySelector('input[data-role="time-input"]')).toBeNull()
+  const sel2 = root.querySelector('select[data-action="time"]') as HTMLSelectElement
+  expect(sel2.value).toBe('11/16')
+  sel2.value = 'other'
+  sel2.dispatchEvent(new Event('change', { bubbles: true }))
+  input = root.querySelector<HTMLInputElement>('input[data-role="time-input"]')!
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  expect(root.querySelector('input[data-role="time-input"]')).toBeNull()
+  expect(app.store.get().measures[0]!.timeSignature).toEqual({ num: 11, den: 16 })
+})
+
+test('removing the placement under the cursor keeps the cursor valid and keys still work', () => {
+  const { root, app } = mount()
+  const sec = app.store.get().sections[0]!.id
+  app.store.apply([
+    { type: 'addSection', sectionId: 'V', name: 'Verse', measureId: 'V1', placementId: 'PV', at: 1 },
+    { type: 'addMeasure', sectionId: 'V', at: 1, measureId: 'V2' },
+  ])
+  press('ArrowRight', { ctrlKey: true }); press('ArrowRight', { ctrlKey: true }) // bar 3 = Verse m2
+  ;(root.querySelector('.sec[data-placement="PV"] [data-op="remove"]') as HTMLElement).click()
+  expect(root.querySelector('.status .pos')!.textContent).toMatch(/^bar 1 ·/)
+  press('5')
+  expect(app.store.get().measures.find(m => m.id === app.store.get().sections.find(s => s.id === sec)!.measureIds[0])!.voices[0]!.beats[0]!.notes[0]!.fret).toBe(5)
+})
+
 test('keys typed into the tuning select are not treated as tab entry', () => {
   const { root, app } = mount()
   const sel = root.querySelector('select[data-action="tuning"]') as HTMLSelectElement

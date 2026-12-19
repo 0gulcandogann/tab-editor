@@ -65,6 +65,28 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
   if (k.ctrl) {
     if (k.key === 'ArrowRight') return done([], { ...cursor, ref: Math.min(cursor.ref + 1, refs.length - 1), beat: 0 })
     if (k.key === 'ArrowLeft') return done([], { ...cursor, ref: Math.max(cursor.ref - 1, 0), beat: 0 })
+    const section = score.sections.find(s => s.id === ref.sectionId)!
+    const idx = section.measureIds.indexOf(measureId)
+    // after an edit, find a measure of this section inside the cursor's own placement
+    const inPlacement = (s: Score, mid: string) => readingOrder(s).findIndex(r => r.placementId === ref.placementId && r.measureId === mid)
+    if (k.key === 'Enter') {
+      const newMeasureId = newId()
+      const edit: Edit = { type: 'addMeasure', sectionId: section.id, at: idx + 1, measureId: newMeasureId }
+      return done([edit], { ...cursor, ref: inPlacement(applyEdit(score, edit), newMeasureId), beat: 0 })
+    }
+    if (k.key === 'Backspace') {
+      if (section.measureIds.length < 2) return unhandled
+      const edit: Edit = { type: 'deleteMeasure', measureId }
+      const after = applyEdit(score, edit)
+      if (idx > 0) {
+        const prevId = section.measureIds[idx - 1]!
+        return done([edit], { ...cursor, ref: inPlacement(after, prevId), beat: beatsAt(after, inPlacement(after, prevId)).length - 1 })
+      }
+      // first measure of the placement: go to the end of the measure before the placement, if any
+      const prev = inPlacement(after, section.measureIds[1]!) - 1
+      if (prev < 0) return done([edit], { ...cursor, ref: 0, beat: 0 })
+      return done([edit], { ...cursor, ref: prev, beat: beatsAt(after, prev).length - 1 })
+    }
     return unhandled
   }
 

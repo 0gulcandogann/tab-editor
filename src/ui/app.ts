@@ -3,13 +3,15 @@ import { createScore } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
-
-/** Major key names for key signatures -7..7. */
-const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
+
+/** Time signatures offered in the top bar. */
+const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7/8', '9/8', '12/8']
+/** Major key names for key signatures -7..7. */
+const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
 
 const TOOLS: { key: string; label: string }[] = [
   { key: '=', label: 'longer' },
@@ -48,7 +50,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
-      <span class="chip">time <em data-role="time"></em></span>
+      <label class="chip" data-role="time-chip">time <select data-action="time"></select></label>
       <button class="chip" disabled title="coming soon">Ctrl K commands</button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
       <button class="btn" disabled title="coming soon">export</button>
@@ -75,6 +77,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   const tuningSel = $<HTMLSelectElement>('select[data-action="tuning"]')
   const keySel = $<HTMLSelectElement>('select[data-action="key"]')
   const themeBtn = $<HTMLButtonElement>('[data-action="theme"]')
+  const timeSel = $<HTMLSelectElement>('select[data-action="time"]')
   const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
     store,
     getCursorRef: () => cursor.ref,
@@ -98,7 +101,10 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     $<HTMLElement>('[data-role="section-title"]').textContent = section?.name ?? ''
 
     const ts = effectiveTimeSig(score, cursor.ref)
-    $<HTMLElement>('[data-role="time"]').textContent = `${ts.num}/${ts.den}`
+    const tsText = `${ts.num}/${ts.den}`
+    const options = TIME_PRESETS.includes(tsText) ? TIME_PRESETS : [...TIME_PRESETS, tsText]
+    timeSel.innerHTML = options.map(o => `<option value="${o}">${o}</option>`).join('') + '<option value="other">other…</option>'
+    timeSel.value = tsText
     const d = cursor.duration
     $<HTMLElement>('[data-role="duration"]').textContent = `♪ ${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}`
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
@@ -146,6 +152,39 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
   root.addEventListener('mousedown', e => {
     if ((e.target as Element).closest?.('[data-key], [data-action="theme"]')) e.preventDefault()
+  }, { signal })
+
+  const setTime = (num: number, den: number): boolean => {
+    const ref = readingOrder(store.get())[cursor.ref]
+    if (!ref) return false
+    try { store.apply([{ type: 'setTimeSignature', measureId: ref.measureId, timeSignature: { num, den } }]); return true } catch { return false }
+  }
+
+  timeSel.addEventListener('change', () => {
+    if (timeSel.value !== 'other') {
+      const [num, den] = timeSel.value.split('/').map(Number) as [number, number]
+      setTime(num, den)
+      timeSel.blur()
+      return
+    }
+    const chip = $<HTMLElement>('[data-role="time-chip"]')
+    timeSel.hidden = true
+    const input = document.createElement('input')
+    input.dataset.role = 'time-input'
+    input.placeholder = 'n/d'
+    input.size = 5
+    chip.append(input)
+    input.focus()
+    const close = () => { input.remove(); timeSel.hidden = false; render() }
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return }
+      if (e.key !== 'Enter') return
+      e.preventDefault()
+      const m = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(input.value)
+      if (m && setTime(Number(m[1]), Number(m[2]))) close()
+      else input.setAttribute('aria-invalid', 'true')
+    }, { signal })
+    input.addEventListener('blur', () => { if (input.isConnected) close() }, { signal })
   }, { signal })
 
   keySel.addEventListener('change', () => {

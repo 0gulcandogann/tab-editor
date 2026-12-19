@@ -84,3 +84,21 @@ test('with a very high first note the label stays on the page and the bar number
   expect(ny).toBe(ly)
   expect(nx).toBeGreaterThan(3 + 'Riff 1'.length * 6)
 })
+
+test('the section label and bar number stay above an up-stem beam of a wide chord', () => {
+  let s = createScore()
+  const m = s.measures[0]!.id
+  s = apply(s,
+    { type: 'setDuration', measureId: m, beat: 0, duration: { value: 8, dots: 0 } },
+    { type: 'insertBeat', measureId: m, at: 1, duration: { value: 8, dots: 0 } },
+    { type: 'setNote', measureId: m, beat: 0, string: 5, fret: 0 },
+    { type: 'setNote', measureId: m, beat: 0, string: 0, fret: 12 },
+    { type: 'setNote', measureId: m, beat: 1, string: 5, fret: 0 })
+  const svg = svgOf(s)
+  const beamY = Number(svg.match(/class="n-beam" x="[-\d.]+" y="([-\d.]+)"/)![1])
+  const ly = Number(svg.match(/class="s-label" x="[-\d.]+" y="([-\d.]+)"/)![1])
+  const ny = Number(svg.match(/class="n-measure" x="[-\d.]+" y="([-\d.]+)"/)![1])
+  expect(ny).toBeLessThan(beamY - 2)
+  expect(ly).toBeLessThan(beamY - 2)
+  expect(ly).toBeGreaterThan(0)
+})

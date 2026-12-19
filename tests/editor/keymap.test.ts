@@ -162,3 +162,43 @@ test('unmapped key returns handled: false and no edits; Ctrl+Z is left to the UI
     expect(r.edits).toEqual([])
   }
 })
+
+const ctrl = (k: string) => key(k, 0, { ctrl: true })
+
+test('Ctrl+Enter inserts a measure after the cursor and moves into it', () => {
+  let s = createScore()
+  s = applyEdit(s, { type: 'addMeasure', sectionId: s.sections[0]!.id, at: 1, measureId: 'M2' })
+  const first = s.measures[0]!.id
+  const { s: t, c } = run(s, [ctrl('Enter')])
+  const ids = t.sections[0]!.measureIds
+  expect(ids).toHaveLength(3)
+  expect(ids[0]).toBe(first)
+  expect(ids[2]).toBe('M2')
+  expect(c).toMatchObject({ ref: 1, beat: 0 })
+})
+
+test('Ctrl+Enter in a linked second placement lands in that placement', () => {
+  let s = createScore()
+  const sec = s.sections[0]!.id
+  s = applyEdit(s, { type: 'placeSection', sectionId: sec, placementId: 'P2', at: 1 })
+  const { s: t, c } = run(s, [ctrl('Enter')], { ...initialCursor(), ref: 1 })
+  expect(readingOrder(t)[c.ref]).toMatchObject({ placementId: 'P2' })
+  expect(c.ref).toBe(3)
+})
+
+test('Ctrl+Backspace deletes the cursor measure and moves to the previous measure end', () => {
+  let s = createScore()
+  const sec = s.sections[0]!.id
+  s = applyEdit(s, { type: 'addMeasure', sectionId: sec, at: 1, measureId: 'M2' })
+  s = applyEdit(s, { type: 'insertBeat', measureId: s.measures[0]!.id, at: 1, duration: { value: 4, dots: 0 } })
+  const { s: t, c } = run(s, [ctrl('Backspace')], { ...initialCursor(), ref: 1 })
+  expect(t.sections[0]!.measureIds).toEqual([s.measures[0]!.id])
+  expect(c).toMatchObject({ ref: 0, beat: 1 })
+})
+
+test('Ctrl+Backspace on a one-measure section does nothing', () => {
+  const s = createScore()
+  const r = handleKey(s, initialCursor(), null, ctrl('Backspace'))
+  expect(r.handled).toBe(false)
+  expect(r.edits).toEqual([])
+})
