@@ -97,6 +97,15 @@ test('setTuning changes tuning and keeps frets', () => {
   expect(beats(t)[0]!.notes).toEqual([{ string: 5, fret: 3 }])
 })
 
+test('setKeySignature sets and validates', () => {
+  const { s } = setup()
+  expect(applyEdit(s, { type: 'setKeySignature', keySignature: 3 }).keySignature).toBe(3)
+  expect(applyEdit(s, { type: 'setKeySignature', keySignature: -7 }).keySignature).toBe(-7)
+  expect(() => applyEdit(s, { type: 'setKeySignature', keySignature: 8 })).toThrow(RangeError)
+  expect(() => applyEdit(s, { type: 'setKeySignature', keySignature: -8 })).toThrow(RangeError)
+  expect(() => applyEdit(s, { type: 'setKeySignature', keySignature: 1.5 })).toThrow(RangeError)
+})
+
 test('applyEdit does not mutate its input', () => {
   const { s, measureId } = setup()
   const before = structuredClone(s)

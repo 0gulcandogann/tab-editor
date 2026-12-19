@@ -14,6 +14,7 @@ export type Edit =
   | { type: 'togglePalmMute'; measureId: string; beat: number }
   | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
   | { type: 'setTuning'; tuning: number[] }
+  | { type: 'setKeySignature'; keySignature: number }
 
 export const MAX_FRET = 24
 
@@ -115,6 +116,10 @@ export function applyEdit(score: Score, edit: Edit): Score {
     case 'setTuning':
       if (edit.tuning.length === 0) throw new RangeError('empty tuning')
       s.tuning = [...edit.tuning]
+      break
+    case 'setKeySignature':
+      if (!Number.isInteger(edit.keySignature) || edit.keySignature < -7 || edit.keySignature > 7) throw new RangeError(`key signature ${edit.keySignature} out of range`)
+      s.keySignature = edit.keySignature
       break
   }
   return s
