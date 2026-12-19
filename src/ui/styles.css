@@ -69,4 +69,4 @@ svg.tab { display: block; font-family: var(--mono); }
 .t-clef { fill: var(--ink); font-size: 11px; font-weight: 700; }
 .t-string { fill: var(--ink-40); font-size: 9px; }
 .t-over { fill: color-mix(in oklch, var(--accent) 14%, transparent); }
-.t-under { fill: none; }
+.t-under { fill: none; stroke: var(--accent); stroke-opacity: .55; stroke-dasharray: 3 3; }

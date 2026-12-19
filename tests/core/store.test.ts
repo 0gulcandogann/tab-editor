@@ -56,6 +56,25 @@ test('store: a failing edit leaves state and history unchanged', () => {
   expect(st.canUndo()).toBe(false)
 })
 
+test('store: apply with mergeWithPrevious replaces the last history entry', () => {
+  const { s, e } = fixture()
+  const st = createStore(s)
+  st.apply([e(1)])
+  st.apply([e(12)], { mergeWithPrevious: true })
+  expect(st.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([{ string: 0, fret: 12 }])
+  st.undo()
+  expect(st.get()).toEqual(s)
+  expect(st.canUndo()).toBe(false)
+})
+
+test('store: mergeWithPrevious with empty history records a normal entry', () => {
+  const { s, e } = fixture()
+  const st = createStore(s)
+  st.apply([e(5)], { mergeWithPrevious: true })
+  st.undo()
+  expect(st.get()).toEqual(s)
+})
+
 test('store: history is capped at 500 entries', () => {
   const { s, e } = fixture()
   const st = createStore(s)

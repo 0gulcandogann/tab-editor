@@ -33,6 +33,15 @@ test('"1" then "2" within 600 ms → fret 12', () => {
   expect(fretAt(s, 0, 0, 0)).toBe(12)
 })
 
+test('a combined second digit asks to merge with the previous history entry', () => {
+  const s = createScore()
+  const first = handleKey(s, initialCursor(), null, key('1', 1000))
+  expect(first.mergeWithPrevious).toBe(false)
+  const s1 = first.edits.reduce(applyEdit, s)
+  expect(handleKey(s1, first.cursor, first.pending, key('2', 1100)).mergeWithPrevious).toBe(true)
+  expect(handleKey(s1, first.cursor, first.pending, key('2', 1900)).mergeWithPrevious).toBe(false)
+})
+
 test('"1" then "2" after 700 ms → fret 2', () => {
   const { s } = run(createScore(), [key('1', 1000), key('2', 1700)])
   expect(fretAt(s, 0, 0, 0)).toBe(2)

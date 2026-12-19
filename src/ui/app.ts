@@ -73,7 +73,10 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   function render() {
     const score = store.get()
     const refs = readingOrder(score)
-    cursor = { ...cursor, ref: Math.min(cursor.ref, refs.length - 1) }
+    cursor = { ...cursor, ref: Math.max(0, Math.min(cursor.ref, refs.length - 1)) }
+    const curRef = refs[cursor.ref]
+    const curBeats = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats.length ?? 1
+    cursor = { ...cursor, beat: Math.max(0, Math.min(cursor.beat, curBeats - 1)), string: Math.max(0, Math.min(cursor.string, score.tuning.length - 1)) }
     const width = Math.max(320, editor.clientWidth || 900)
     editor.innerHTML = renderTabSvg(score, layoutTab(score, width), cursor)
 
@@ -104,7 +107,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     if (!r.handled) return false
     cursor = r.cursor
     pending = r.pending
-    if (r.edits.length) store.apply(r.edits) // store emits → render
+    if (r.edits.length) store.apply(r.edits, { mergeWithPrevious: r.mergeWithPrevious }) // store emits → render
     else render()
     return true
   }
@@ -132,15 +135,21 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
       return
     }
     runKey({ key: btn.dataset.key!, ctrl: false, shift: false, alt: false, time: performance.now() })
-  })
+  }, { signal })
+
+  // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
+  root.addEventListener('mousedown', e => {
+    if ((e.target as Element).closest?.('[data-key], [data-action="theme"]')) e.preventDefault()
+  }, { signal })
 
   tuningSel.addEventListener('change', () => {
     const tuning = TUNINGS[tuningSel.value]
     if (tuning) store.apply([{ type: 'setTuning', tuning }])
     tuningSel.blur()
-  })
+  }, { signal })
 
-  store.subscribe(render)
+  const unsubscribe = store.subscribe(render)
+  signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
   render()
   return { store, destroy: () => life.abort() }

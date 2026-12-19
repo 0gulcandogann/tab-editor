@@ -5,8 +5,11 @@ export const HISTORY_LIMIT = 500
 
 export interface Store {
   get(): Score
-  /** Applies all edits as one history entry. All-or-nothing: if one throws, nothing changes. */
-  apply(edits: Edit[]): void
+  /**
+   * Applies all edits as one history entry. All-or-nothing: if one throws, nothing changes.
+   * With mergeWithPrevious, the result replaces the last entry (e.g. the second digit of fret 12).
+   */
+  apply(edits: Edit[], opts?: { mergeWithPrevious?: boolean }): void
   undo(): void
   redo(): void
   canUndo(): boolean
@@ -23,11 +26,13 @@ export function createStore(initial: Score): Store {
 
   return {
     get: () => current,
-    apply(edits) {
+    apply(edits, opts = {}) {
       if (edits.length === 0) return
       const next = edits.reduce(applyEdit, current)
-      past.push(current)
-      if (past.length > HISTORY_LIMIT) past.shift()
+      if (!(opts.mergeWithPrevious && past.length > 0)) {
+        past.push(current)
+        if (past.length > HISTORY_LIMIT) past.shift()
+      }
       future = []
       current = next
       emit()

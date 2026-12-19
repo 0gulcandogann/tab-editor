@@ -28,6 +28,8 @@ export interface KeyResult {
   cursor: Cursor
   pending: PendingDigit | null
   handled: boolean
+  /** true when these edits continue the previous key's edit (second digit of a two-digit fret) */
+  mergeWithPrevious: boolean
 }
 
 const FLAG_KEYS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev' }
@@ -50,13 +52,13 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
   const cursor = clampCursor(score, cursorIn)
   const refs = readingOrder(score)
   const ref = refs[cursor.ref]
-  const unhandled: KeyResult = { edits: [], cursor: cursorIn, pending, handled: false }
+  const unhandled: KeyResult = { edits: [], cursor: cursorIn, pending, handled: false, mergeWithPrevious: false }
   if (!ref) return unhandled
   const measureId = ref.measureId
   const beats = beatsAt(score, cursor.ref)
   const beat = beats[cursor.beat]!
   const at = { measureId, beat: cursor.beat }
-  const done = (edits: Edit[], c: Cursor = cursor, p: PendingDigit | null = null): KeyResult => ({ edits, cursor: c, pending: p, handled: true })
+  const done = (edits: Edit[], c: Cursor = cursor, p: PendingDigit | null = null, merge = false): KeyResult => ({ edits, cursor: c, pending: p, handled: true, mergeWithPrevious: merge })
   const setDur = (d: Duration) => done([{ type: 'setDuration', ...at, duration: d }], { ...cursor, duration: d })
 
   if (k.alt) return unhandled
@@ -72,7 +74,7 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
     const same = pending && pending.at.ref === spot.ref && pending.at.beat === spot.beat && pending.at.string === spot.string
     const combined = pending ? pending.digit * 10 + d : -1
     if (same && k.time - pending!.time <= TWO_DIGIT_MS && combined <= MAX_FRET) {
-      return done([{ type: 'setNote', ...at, string: cursor.string, fret: combined }])
+      return done([{ type: 'setNote', ...at, string: cursor.string, fret: combined }], cursor, null, true)
     }
     return done([{ type: 'setNote', ...at, string: cursor.string, fret: d }], cursor, { at: spot, digit: d, time: k.time })
   }

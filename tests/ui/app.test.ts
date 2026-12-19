@@ -60,6 +60,44 @@ test('handled keys are prevented, unhandled are not', () => {
   expect(b.defaultPrevented).toBe(false)
 })
 
+test('destroy fully detaches: a remount on the same root is not overwritten by the old app', () => {
+  const { root, app: first } = mount()
+  first.destroy()
+  root.innerHTML = ''
+  const second = mountApp(root)
+  current = second
+  ;(root.querySelector('[data-key="-"]') as HTMLButtonElement).click()
+  expect(second.store.get().measures[0]!.voices[0]!.beats[0]!.duration.value).toBe(8)
+  expect(first.store.get().measures[0]!.voices[0]!.beats[0]!.duration.value).toBe(4)
+  first.store.apply([{ type: 'setNote', measureId: first.store.get().measures[0]!.id, beat: 0, string: 0, fret: 9 }])
+  expect(root.innerHTML).not.toContain('>9<')
+})
+
+test('a two-digit fret is undone in one step', () => {
+  const { app } = mount()
+  press('1'); press('2')
+  expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([{ string: 0, fret: 12 }])
+  press('z', { ctrlKey: true })
+  expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.rest).toBe(true)
+})
+
+test('cursor stays visible after undoing an inserted beat', () => {
+  const { root } = mount()
+  press('ArrowRight')
+  press('z', { ctrlKey: true })
+  expect(root.querySelector('.status .pos')?.textContent).toBe('bar 1 · beat 1 · string 1')
+  expect(root.innerHTML).toContain('class="t-cur"')
+})
+
+test('toolbar and theme buttons do not take focus on mousedown (so Space cannot re-click them)', () => {
+  const { root } = mount()
+  for (const sel of ['[data-key="p"]', '[data-action="theme"]']) {
+    const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    root.querySelector(sel)!.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+  }
+})
+
 test('theme toggle switches data-theme and stores it', () => {
   const { root } = mount()
   expect(document.documentElement.dataset.theme).toBe('light')
