@@ -1,0 +1,206 @@
+import type { Beat, Score } from '../core/model'
+import { effectiveTimeSig, readingOrder } from '../core/order'
+import type { Cursor } from '../editor/cursor'
+import { measureAccidentals, type Accidental } from '../notation/accidentals'
+import { beamGroups } from '../notation/beaming'
+import { beatGeometry, NOTATION, stepY, type BeatGeom } from '../notation/geometry'
+import { spell, staffStep, writtenPitch } from '../notation/pitch'
+import { TAB, TIME_SIG_WIDTH, staffTop, type BeatBox, type TabLayout } from './tabLayout'
+
+const { lineGap, headRx, headRy, stemLen } = NOTATION
+const STAFF_H = 4 * lineGap
+const BEAM_H = 4
+const BEAM_GAP = 6
+const SHARP_STEPS = [8, 5, 9, 6, 4, 7, 3] // F5 C5 G5 D5 A4 E5 B4
+const FLAT_STEPS = [3, 7, 4, 6, 2, 5, 1] // B4 E5 A4 D5 G4 C5 F4
+const ACC_GLYPH: Record<Exclude<Accidental, null>, string> = { sharp: '♯', flat: '♭', natural: '♮' }
+
+const r = (n: number) => Math.round(n * 100) / 100
+
+interface Drawn { bb: BeatBox; beat: Beat; geom: BeatGeom | null; deadSteps: Set<number>; stepOfString: Map<number, number> }
+
+function restGlyph(beat: Beat, x: number, top: number): string {
+  const v = beat.duration.value
+  if (v === 1) return `<rect class="n-rest" x="${r(x - 5)}" y="${top + lineGap}" width="10" height="4"/>`
+  if (v === 2) return `<rect class="n-rest" x="${r(x - 5)}" y="${top + 2 * lineGap - 4}" width="10" height="4"/>`
+  const glyph = v === 4 ? '𝄽' : v === 8 ? '𝄾' : '𝄿'
+  return `<text class="n-rest" x="${r(x)}" y="${top + 3 * lineGap}" text-anchor="middle">${glyph}</text>`
+}
+
+function flagPath(x: number, y: number, up: boolean): string {
+  const d = up ? `M${r(x)} ${r(y)} c 0 6 9 8 7 16` : `M${r(x)} ${r(y)} c 0 -6 9 -8 7 -16`
+  return `<path class="n-flag" d="${d}"/>`
+}
+
+export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Cursor | null): string {
+  const refs = readingOrder(score)
+  const k = score.keySignature
+  let out = ''
+
+  for (const sys of layout.systems) {
+    const top = staffTop(sys)
+    const yOf = (step: number) => top + stepY(step)
+    const last = sys.measures[sys.measures.length - 1]
+    const end = last ? last.x + last.width : TAB.clefWidth
+
+    for (let i = 0; i < 5; i++) out += `<line class="n-line" x1="0" x2="${end}" y1="${top + i * lineGap}" y2="${top + i * lineGap}"/>`
+    out += `<line class="n-bar" x1="0" x2="0" y1="${top}" y2="${top + STAFF_H}"/>`
+    out += `<text class="n-clef" x="16" y="${top + STAFF_H + 6}" text-anchor="middle">𝄞</text>`
+    out += `<text class="n-clef8" x="18" y="${top + STAFF_H + 25}" text-anchor="middle">8</text>`
+    const steps = k > 0 ? SHARP_STEPS.slice(0, k) : FLAT_STEPS.slice(0, -k)
+    steps.forEach((s, i) => {
+      out += `<text class="n-acc n-keysig" x="${TAB.clefWidth - 8 + i * 8 + 6}" y="${r(yOf(s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
+    })
+
+    // cursor column first so it sits under the notes
+    if (cursor) {
+      const bb = sys.beats.find(b => b.ref === cursor.ref && b.beat === cursor.beat)
+      if (bb) out += `<rect class="n-cursor" x="${r(bb.x - 12)}" y="${top - 14}" width="24" height="${STAFF_H + 28}" rx="4"/>`
+    }
+
+    for (const m of sys.measures) {
+      const right = m.x + m.width
+      out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
+      out += `<text class="n-measure" x="${m.x + 3}" y="${top - 12}">${m.ref + 1}</text>`
+      const ts = effectiveTimeSig(score, m.ref)
+      if (m.showTimeSig) {
+        const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
+        out += `<text class="n-ts" x="${tx}" y="${top + 2 * lineGap - 1}" text-anchor="middle">${ts.num}</text>`
+        out += `<text class="n-ts" x="${tx}" y="${top + 4 * lineGap - 1}" text-anchor="middle">${ts.den}</text>`
+      }
+
+      const measure = score.measures.find(mm => mm.id === refs[m.ref]!.measureId)!
+      const beats = measure.voices[0]?.beats ?? []
+      const boxes = sys.beats.filter(b => b.ref === m.ref)
+      const sounding = (b: Beat) => !b.rest && b.notes.length > 0
+      const spelled = beats.map(b => (sounding(b) ? b.notes.map(n => spell(writtenPitch(score, n.string, n.fret), k)) : []))
+      const accs = measureAccidentals(spelled, k)
+
+      const drawn: Drawn[] = boxes.map(bb => {
+        const beat = beats[bb.beat]!
+        const sp = spelled[bb.beat]!
+        const stepOfString = new Map<number, number>()
+        const deadSteps = new Set<number>()
+        beat.notes.forEach((n, i) => {
+          if (!sp[i]) return
+          const st = staffStep(sp[i]!)
+          stepOfString.set(n.string, st)
+          if (n.dead) deadSteps.add(st)
+        })
+        const geom = sounding(beat) ? beatGeometry(sp.map((s, i) => ({ spelled: s, accidental: accs[bb.beat]![i] ?? null })), beat.duration.value, bb.x) : null
+        return { bb, beat, geom, deadSteps, stepOfString }
+      })
+
+      // beams: a group shares one stem direction and one flat beam line
+      const groups = beamGroups(beats, ts)
+      const beamed = new Map<number, { up: boolean; beamY: number }>()
+      for (const g of groups) {
+        const ds = g.map(i => drawn.find(d => d.bb.beat === i)).filter((d): d is Drawn => !!d && !!d.geom)
+        if (ds.length < 2) continue
+        const up = ds.filter(d => d.geom!.stemUp).length * 2 >= ds.length
+        const beamY = up
+          ? Math.min(...ds.map(d => yOf(d.geom!.heads[d.geom!.heads.length - 1]!.step) - stemLen))
+          : Math.max(...ds.map(d => yOf(d.geom!.heads[0]!.step) + stemLen))
+        ds.forEach(d => beamed.set(d.bb.beat, { up, beamY }))
+        const sx = (d: Drawn) => (up ? d.bb.x + headRx : d.bb.x - headRx)
+        const y0 = up ? beamY : beamY - BEAM_H
+        out += `<rect class="n-beam" x="${r(sx(ds[0]!))}" y="${r(y0)}" width="${r(sx(ds[ds.length - 1]!) - sx(ds[0]!) + 1)}" height="${BEAM_H}"/>`
+        // secondary beams for 16ths and shorter
+        const levels = (d: Drawn) => Math.max(0, Math.log2(d.beat.duration.value) - 3)
+        const maxLevel = Math.max(...ds.map(levels))
+        for (let lv = 1; lv <= maxLevel; lv++) {
+          const yl = up ? y0 + lv * BEAM_GAP : y0 - lv * BEAM_GAP
+          ds.forEach((d, i) => {
+            if (levels(d) < lv) return
+            const next = ds[i + 1], prev = ds[i - 1]
+            if (next && levels(next) >= lv) out += `<rect class="n-beam2" x="${r(sx(d))}" y="${r(yl)}" width="${r(sx(next) - sx(d) + 1)}" height="${BEAM_H}"/>`
+            else if (!(prev && levels(prev) >= lv)) {
+              const stubX = prev ? sx(d) - 7 : sx(d)
+              out += `<rect class="n-beam2" x="${r(stubX)}" y="${r(yl)}" width="8" height="${BEAM_H}"/>`
+            }
+          })
+        }
+      }
+
+      // beats
+      let tupletRun: Drawn[] = []
+      const flushTuplets = () => {
+        const n = tupletRun[0]?.beat.duration.tuplet?.n ?? 3
+        for (let i = 0; i < tupletRun.length; i += n) {
+          const chunk = tupletRun.slice(i, i + n)
+          const cx = (chunk[0]!.bb.x + chunk[chunk.length - 1]!.bb.x) / 2
+          const ends = chunk.map(d => (d.geom ? Math.min(d.geom.stemEndY + top, d.geom.heads[d.geom.heads.length - 1]!.y + top) : top))
+          out += `<text class="n-tuplet" x="${r(cx)}" y="${r(Math.min(top, ...ends) - 6)}" text-anchor="middle">${n}</text>`
+        }
+        tupletRun = []
+      }
+
+      for (const d of drawn) {
+        const { bb, beat, geom } = d
+        if (beat.duration.tuplet) tupletRun.push(d)
+        else if (tupletRun.length) flushTuplets()
+
+        if (!geom) {
+          out += restGlyph(beat, bb.x, top)
+          for (let i = 0; i < beat.duration.dots; i++) out += `<circle class="n-dot" cx="${r(bb.x + 9 + i * 4)}" cy="${top + 2 * lineGap - 4}" r="1.6"/>`
+          continue
+        }
+
+        const v = beat.duration.value
+        const beam = beamed.get(bb.beat)
+        const up = beam ? beam.up : geom.stemUp
+
+        for (const s of geom.ledgerSteps) out += `<line class="n-ledger" x1="${r(bb.x - 8)}" x2="${r(bb.x + 8)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
+
+        let accShift = 0
+        for (const h of [...geom.heads].reverse()) {
+          const cx = bb.x + h.xOffset
+          const cy = top + h.y
+          if (d.deadSteps.has(h.step)) {
+            out += `<path class="n-xhead" d="M${r(cx - 4)} ${r(cy - 4)} L${r(cx + 4)} ${r(cy + 4)} M${r(cx - 4)} ${r(cy + 4)} L${r(cx + 4)} ${r(cy - 4)}"/>`
+          } else {
+            const cls = v <= 2 ? 'n-head-open' : 'n-head'
+            out += `<ellipse class="${cls}" cx="${r(cx)}" cy="${r(cy)}" rx="${headRx}" ry="${headRy}" transform="rotate(-20 ${r(cx)} ${r(cy)})"/>`
+          }
+          if (h.accidental) {
+            out += `<text class="n-acc" x="${r(bb.x - 11 - accShift)}" y="${r(cy + 4)}" text-anchor="middle">${ACC_GLYPH[h.accidental]}</text>`
+            accShift = accShift === 0 ? 7 : 0
+          }
+          for (let i = 0; i < beat.duration.dots; i++) {
+            const dy = h.step % 2 === 0 ? -lineGap / 2 : 0
+            out += `<circle class="n-dot" cx="${r(bb.x + 9 + i * 4)}" cy="${r(cy + dy)}" r="1.6"/>`
+          }
+        }
+
+        if (v >= 2) {
+          const stemX = up ? bb.x + headRx : bb.x - headRx
+          const from = top + (up ? geom.heads[0]!.y : geom.heads[geom.heads.length - 1]!.y)
+          const highest = top + geom.heads[geom.heads.length - 1]!.y
+          const lowest = top + geom.heads[0]!.y
+          const to = beam ? beam.beamY : up ? highest - stemLen : lowest + stemLen
+          out += `<line class="n-stem" x1="${r(stemX)}" x2="${r(stemX)}" y1="${r(from)}" y2="${r(to)}"/>`
+          if (!beam && v >= 8) {
+            const flags = Math.log2(v) - 2
+            for (let f = 0; f < flags; f++) out += flagPath(stemX, up ? to + f * 6 : to - f * 6, up)
+          }
+        }
+
+        // ties from the previous beat on the same string
+        const idx = sys.beats.indexOf(bb)
+        const prevBox = idx > 0 ? sys.beats[idx - 1] : undefined
+        beat.notes.forEach(n => {
+          if (!n.tieFromPrev) return
+          const st = d.stepOfString.get(n.string)
+          if (st === undefined) return
+          const y = yOf(st) + (up ? headRy + 2 : -(headRy + 2))
+          const x1 = bb.x - headRx - 1
+          const x0 = prevBox ? prevBox.x + headRx + 1 : bb.x - 18
+          const bend = up ? 6 : -6
+          out += `<path class="n-tie" d="M${r(x0)} ${r(y)} Q${r((x0 + x1) / 2)} ${r(y + bend)} ${r(x1)} ${r(y)}"/>`
+        })
+      }
+      if (tupletRun.length) flushTuplets()
+    }
+  }
+  return out
+}

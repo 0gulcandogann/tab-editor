@@ -1,7 +1,8 @@
 import type { Beat, Note, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
-import { TAB, TIME_SIG_WIDTH, type TabLayout } from './tabLayout'
+import { renderNotationSvg } from './notationSvg'
+import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 export const noteName = (midi: number) => NOTE_NAMES[((midi % 12) + 12) % 12]!
@@ -37,7 +38,7 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
   let out = `<svg class="tab" xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">`
 
   for (const sys of layout.systems) {
-    const top = sys.y + TAB.topPad
+    const top = tabTop(sys)
     const yOf = (s: number) => top + s * TAB.stringGap
     const last = sys.measures[sys.measures.length - 1]
     const end = last ? last.x + last.width : TAB.clefWidth
@@ -47,13 +48,13 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
     const mid = top + lastY / 2
     ;['T', 'A', 'B'].forEach((ch, i) => (out += `<text class="t-clef" x="10" y="${mid - 14 + i * 14 + 4}" text-anchor="middle">${ch}</text>`))
     score.tuning.forEach((midi, s) => (out += `<text class="t-string" x="30" y="${yOf(s) + 3.5}">${noteName(midi + score.capo)}</text>`))
-    out += `<line class="t-bar" x1="${TAB.clefWidth}" x2="${TAB.clefWidth}" y1="${top}" y2="${top + lastY}"/>`
+    const startX = sys.measures[0]?.x ?? TAB.clefWidth
+    out += `<line class="t-bar" x1="${startX}" x2="${startX}" y1="${top}" y2="${top + lastY}"/>`
 
     for (const m of sys.measures) {
       const right = m.x + m.width
       if (m.fill !== 'full') out += `<rect class="t-${m.fill}" x="${m.x}" y="${top}" width="${m.width}" height="${lastY}"/>`
       out += `<line class="t-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + lastY}"/>`
-      out += `<text class="t-num t-measure" x="${m.x + 3}" y="${top - 18}">${m.ref + 1}</text>`
       if (m.showTimeSig) {
         const ts = effectiveTimeSig(score, m.ref)
         const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
@@ -82,5 +83,5 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
       out += stem(beat, bb.x, top + lastY + 10)
     }
   }
-  return out + '</svg>'
+  return out + renderNotationSvg(score, layout, cursor) + '</svg>'
 }

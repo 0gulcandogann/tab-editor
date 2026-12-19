@@ -70,3 +70,23 @@ svg.tab { display: block; font-family: var(--mono); }
 .t-string { fill: var(--ink-40); font-size: 9px; }
 .t-over { fill: color-mix(in oklch, var(--accent) 14%, transparent); }
 .t-under { fill: none; stroke: var(--accent); stroke-opacity: .55; stroke-dasharray: 3 3; }
+
+/* standard notation */
+.n-line { stroke: var(--ink-40); }
+.n-bar { stroke: var(--ink-60); }
+.n-ledger { stroke: var(--ink-60); }
+.n-stem { stroke: var(--ink); stroke-width: 1.1; }
+.n-head, .n-dot { fill: var(--ink); }
+.n-head-open { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.n-xhead { stroke: var(--ink); stroke-width: 1.4; fill: none; }
+.n-beam, .n-beam2 { fill: var(--ink); }
+.n-flag { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.n-tie { fill: none; stroke: var(--ink-70); stroke-width: 1.1; }
+.n-rest { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 26px; }
+.n-clef { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 44px; }
+.n-clef8 { fill: var(--ink-70); font-size: 9px; font-family: var(--mono); }
+.n-acc { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 15px; }
+.n-ts { fill: var(--ink); font-family: var(--mono); font-size: 18px; font-weight: 700; }
+.n-tuplet { fill: var(--ink-60); font-family: var(--mono); font-size: 10px; font-style: italic; }
+.n-measure { fill: var(--ink-40); font-family: var(--mono); font-size: 10px; }
+.n-cursor { fill: var(--accent-12); }

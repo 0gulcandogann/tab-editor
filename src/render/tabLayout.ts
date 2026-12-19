@@ -1,6 +1,7 @@
 import { measureFill } from '../core/duration'
 import type { Score, TimeSig } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
+import { NOTATION, NOTATION_BLOCK } from '../notation/geometry'
 
 export interface BeatBox { ref: number; beat: number; x: number }
 export interface MeasureBox { ref: number; x: number; width: number; showTimeSig: boolean; fill: 'under' | 'full' | 'over' }
@@ -12,8 +13,24 @@ export const TIME_SIG_WIDTH = 28
 /** Space under the lowest string for duration stems. */
 export const STEM_AREA = 40
 
+/** A system is the notation block on top of the tab staff. */
 export function systemHeight(strings: number): number {
-  return TAB.topPad + (strings - 1) * TAB.stringGap + STEM_AREA
+  return NOTATION_BLOCK + TAB.topPad + (strings - 1) * TAB.stringGap + STEM_AREA
+}
+
+/** y of the top notation staff line. */
+export function staffTop(sys: System): number {
+  return sys.y + NOTATION.above
+}
+
+/** y of the highest tab string. */
+export function tabTop(sys: System): number {
+  return sys.y + NOTATION_BLOCK + TAB.topPad
+}
+
+/** Width the key signature takes after the clef. */
+export function keySigWidth(k: number): number {
+  return k === 0 ? 0 : Math.abs(k) * 8 + 6
 }
 
 const sameSig = (a: TimeSig, b: TimeSig) => a.num === b.num && a.den === b.den
@@ -24,6 +41,7 @@ export function layoutTab(score: Score, width: number): TabLayout {
   const systems: System[] = []
   let sys: System | null = null
   let x = 0
+  const startX = TAB.clefWidth + keySigWidth(score.keySignature)
 
   refs.forEach((r, i) => {
     const measure = score.measures.find(m => m.id === r.measureId)!
@@ -35,7 +53,7 @@ export function layoutTab(score: Score, width: number): TabLayout {
     if (!sys || (sys.measures.length > 0 && x + w > width)) {
       sys = { y: systems.length * (sysH + TAB.systemGap), measures: [], beats: [], first: systems.length === 0 }
       systems.push(sys)
-      x = TAB.clefWidth
+      x = startX
     }
     sys.measures.push({ ref: i, x, width: w, showTimeSig, fill: measureFill(measure, ts) })
     const beatStart = x + TAB.measurePad + (showTimeSig ? TIME_SIG_WIDTH : 0)
