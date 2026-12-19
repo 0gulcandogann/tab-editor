@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>tab.editor — graphic tab mockup v2</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --accent:oklch(.62 .17 28);
+  --accent-12:color-mix(in oklch,var(--accent) 12%,transparent);
+  --accent-30:color-mix(in oklch,var(--accent) 30%,transparent);
+  --mono:"JetBrains Mono",ui-monospace,monospace; --sans:"Inter",ui-sans-serif,system-ui,sans-serif;
+  /* light (cream) */
+  --paper:#ecede7; --panel:#dfe0d9; --ink:#14181f;
+  --ink-10:rgba(20,24,31,.08); --ink-15:rgba(20,24,31,.13); --ink-25:rgba(20,24,31,.18);
+  --ink-40:rgba(20,24,31,.34); --ink-60:rgba(20,24,31,.58); --ink-70:rgba(20,24,31,.72);
+}
+:root[data-theme="dark"]{
+  --paper:#0d1117; --panel:#161b22; --ink:#e6e9ed;
+  --ink-10:rgba(230,233,237,.08); --ink-15:rgba(230,233,237,.13); --ink-25:rgba(230,233,237,.2);
+  --ink-40:rgba(230,233,237,.34); --ink-60:rgba(230,233,237,.58); --ink-70:rgba(230,233,237,.72);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);padding:28px 36px 56px;transition:background .2s,color .2s}
+.wrap{max-width:1200px;margin:0 auto}
+.kicker{font-family:var(--mono);font-size:12px;color:var(--ink-60);border:1px solid var(--ink-15);border-radius:999px;padding:4px 10px;display:inline-flex;gap:8px;align-items:center}
+.kicker i{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+h1{font-family:var(--mono);font-weight:500;font-size:28px;margin:14px 0 6px}
+h1 span{color:var(--accent)}
+.lead{color:var(--ink-70);margin:0 0 24px;max-width:760px;line-height:1.5}
+.app{border:1px solid var(--ink-15);border-radius:12px;overflow:hidden;background:var(--paper)}
+.topbar{display:flex;align-items:center;gap:12px;height:46px;padding:0 14px;border-bottom:1px solid var(--ink-15);background:var(--panel);font-family:var(--mono);font-size:13px}
+.brand{font-weight:500}.brand b{color:var(--accent);font-weight:500}
+.file{color:var(--ink-60)}.spacer{flex:1}
+.chip{white-space:nowrap;border:1px solid var(--ink-15);border-radius:6px;padding:4px 9px;color:var(--ink-70);display:inline-flex;gap:6px;align-items:center;background:none;font:inherit;cursor:pointer}
+.chip em{font-style:normal;color:var(--ink)}
+.btn{border-radius:6px;padding:5px 11px;background:var(--ink);color:var(--paper);font-weight:500}
+.body{display:grid;grid-template-columns:170px 1fr 210px;min-height:400px}
+.side{border-right:1px solid var(--ink-15);padding:14px 10px;font-family:var(--mono);font-size:13px}
+.label{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-40);margin:4px 6px 10px}
+.sec{padding:7px 8px;border-radius:6px;color:var(--ink-70);display:flex;justify-content:space-between}
+.sec small{color:var(--ink-40)}
+.sec.on{background:var(--accent-12);color:var(--ink);box-shadow:inset 2px 0 0 var(--accent)}
+.sec.add{color:var(--ink-40);margin-top:6px}
+.main{padding:18px 22px;min-width:0;overflow-x:auto}
+.toolbar{display:flex;gap:6px;margin-bottom:16px;font-family:var(--mono);font-size:12px;flex-wrap:wrap}
+.tool{border:1px solid var(--ink-15);border-radius:4px;padding:4px 8px;color:var(--ink-70)}
+.tool.on{border-color:var(--accent-30);background:var(--accent-12);color:var(--ink)}
+.sechead{font-family:var(--mono);font-size:13px;color:var(--ink-60);margin:0 0 10px;display:flex;gap:10px;align-items:center}
+.sechead b{color:var(--ink);font-weight:500}
+.tag{font-size:11px;border:1px solid var(--ink-15);border-radius:999px;padding:1px 8px}
+.plugins{border-left:1px solid var(--ink-15);padding:14px 12px}
+.plug{border:1px dashed var(--ink-25);border-radius:8px;padding:10px;margin-bottom:10px;color:var(--ink-60)}
+.plug h4{margin:0 0 4px;font-family:var(--mono);font-weight:500;font-size:12px;color:var(--ink-70)}
+.plug p{margin:0;font-size:12px;line-height:1.4}
+.status{white-space:nowrap;overflow:hidden;display:flex;gap:18px;height:30px;align-items:center;padding:0 14px;border-top:1px solid var(--ink-15);background:var(--panel);font-family:var(--mono);font-size:11.5px;color:var(--ink-60)}
+.status kbd{font-family:var(--mono);border:1px solid var(--ink-25);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--ink-70);font-size:11px}
+.status .pos{color:var(--ink)}
+/* svg */
+svg text{font-family:var(--mono)}
+.s-line{stroke:var(--ink-25)} .s-bar{stroke:var(--ink-40)} .s-stem{stroke:var(--ink-70)}
+.s-lbl{fill:var(--ink-40)} .s-num{fill:var(--ink)} .s-bg{fill:var(--paper)}
+.s-pm{fill:var(--accent)} .s-cur{fill:var(--accent)} .s-curtxt{fill:var(--paper)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="kicker"><i></i>mockup v2 · graphic tab · EN</span>
+  <h1>tab<span>.editor</span></h1>
+  <p class="lead">Graphic tab, English UI, cream light theme by default. Use the ☀/☾ button in the top bar to switch themes.</p>
+  <div class="app" id="app"></div>
+</div>
+<script>
+const tuning = ['D','A','F','C','G','C'];
+const P = (o, pm=false) => ({n:o, pm});
+const pc = (f) => ({3:f+2, 4:f+2, 5:f});
+const measures = [
+  [P({5:0},1),P({5:0},1),P({5:0},1),P({5:0},1),P(pc(3)),P({5:0},1),P(pc(5)),P({5:0},1)],
+  [P({5:0},1),P({5:0},1),P(pc(7)),P({5:0},1),P(pc(5)),P(pc(3)),P({2:5}),P({2:7})],
+];
+const cursor = {m:1, c:6, s:2};
+
+function tab(){
+  const sp = 16, top = 34, colW = 26, padL = 24, mPad = 12;
+  const mW = measures[0].length*colW + mPad*2;
+  const H = top + sp*5 + 50, Z = 1.25;
+  let out = '<div style="display:flex;flex-wrap:wrap;row-gap:8px">';
+  measures.forEach((m,mi)=>{
+    const x0 = padL, W = padL + mW + 1;
+    let s = `<svg width="${W*Z}" height="${H*Z}" viewBox="0 0 ${W} ${H}" style="display:block">`;
+    tuning.forEach((t,i)=>{ s += `<text class="s-lbl" x="6" y="${top+i*sp+4}" font-size="11">${t}</text>`; });
+    for(let i=0;i<6;i++) s += `<line class="s-line" x1="${padL}" x2="${W}" y1="${top+i*sp}" y2="${top+i*sp}"/>`;
+    s += `<line class="s-bar" x1="${W-0.5}" x2="${W-0.5}" y1="${top}" y2="${top+sp*5}"/>`;
+    s += `<line class="s-bar" x1="${x0}" x2="${x0}" y1="${top}" y2="${top+sp*5}"/>`;
+    s += `<text class="s-lbl" x="${x0+3}" y="${top-22}" font-size="10">${mi+1}</text>`;
+    m.forEach((col,ci)=>{
+      const x = x0 + mPad + ci*colW + colW/2;
+      if (col.pm) s += `<text class="s-pm" x="${x}" y="${top-8}" font-size="9" text-anchor="middle">PM</text>`;
+      Object.entries(col.n).forEach(([str,f])=>{
+        const y = top + str*sp, on = cursor.m===mi && cursor.c===ci && cursor.s==str;
+        s += `<rect class="${on?'s-cur':'s-bg'}" x="${x-8}" y="${y-8}" width="16" height="16" rx="3"/>`;
+        s += `<text class="${on?'s-curtxt':'s-num'}" x="${x}" y="${y+4.5}" font-size="13" text-anchor="middle">${f}</text>`;
+      });
+      s += `<line class="s-stem" x1="${x}" x2="${x}" y1="${top+sp*5+10}" y2="${top+sp*5+34}"/>`;
+    });
+    for (let g=0; g<2; g++){
+      const xa = x0 + mPad + g*4*colW + colW/2, xb = xa + 3*colW;
+      s += `<line class="s-stem" x1="${xa}" x2="${xb}" y1="${top+sp*5+34}" y2="${top+sp*5+34}" stroke-width="3"/>`;
+    }
+    out += s + '</svg>';
+  });
+  return out + '</div>';
+}
+
+document.getElementById('app').innerHTML = `
+<div class="topbar">
+  <span class="brand">tab<b>.editor</b></span><span class="file">untitled-riff.tab</span>
+  <span class="spacer"></span>
+  <span class="chip">tuning <em>Drop C ▾</em></span><span class="chip">time <em>4/4</em></span>
+  <span class="chip">Ctrl K commands</span>
+  <button class="chip" id="theme" title="toggle theme">☾</button>
+  <span class="btn">export</span>
+</div>
+<div class="body">
+  <div class="side">
+    <div class="label">sections</div>
+    <div class="sec">Intro <small>4</small></div>
+    <div class="sec on">Riff 1 <small>2</small></div>
+    <div class="sec">Verse <small>8</small></div>
+    <div class="sec">Riff 1 ×2 <small>↺</small></div>
+    <div class="sec">Breakdown <small>4</small></div>
+    <div class="sec add">+ add section</div>
+  </div>
+  <div class="main">
+    <div class="toolbar">
+      <span class="tool on">♪ 1/8</span><span class="tool">1/16</span><span class="tool">1/4</span>
+      <span class="tool">PM</span><span class="tool">h/p</span><span class="tool">/ slide</span><span class="tool">b bend</span><span class="tool">~ vib</span><span class="tool">x dead</span>
+    </div>
+    <div class="sechead"><b>Riff 1</b><span class="tag">2 bars</span><span class="tag">repeat ×2</span></div>
+    ${tab()}
+  </div>
+  <div class="plugins">
+    <div class="label">plugins</div>
+    <div class="plug"><h4>▶ YouTube panel</h4><p>Video side by side, loop and slow down.</p></div>
+    <div class="plug"><h4>◎ Tab from screenshot · AI</h4><p>Draft tab from an image.</p></div>
+    <div class="plug"><h4>+ install plugin</h4><p>Community-made plugins.</p></div>
+  </div>
+</div>
+<div class="status">
+  <span class="pos">bar 2 · beat 4 · string 3</span>
+  <span><kbd>0-9</kbd> fret</span><span><kbd>↑</kbd><kbd>↓</kbd> string</span><span><kbd>←</kbd><kbd>→</kbd> move</span>
+  <span><kbd>P</kbd> palm mute</span><span><kbd>Ctrl</kbd>+<kbd>G</kbd> make section</span>
+</div>`;
+const btn = document.getElementById('theme');
+btn.onclick = () => { const r=document.documentElement; const d = r.dataset.theme==='dark'; r.dataset.theme = d?'light':'dark'; btn.textContent = d?'☾':'☀'; };
+</script>
+</body>
+</html>

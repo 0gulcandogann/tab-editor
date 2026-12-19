@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Tab editörü — görünüm taslakları A / B</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#0d1117; --panel:#161b22; --ink:#e6e9ed;
+  --ink-10:rgba(230,233,237,.08); --ink-15:rgba(230,233,237,.13); --ink-25:rgba(230,233,237,.2);
+  --ink-40:rgba(230,233,237,.34); --ink-60:rgba(230,233,237,.58); --ink-70:rgba(230,233,237,.72);
+  --accent:oklch(.62 .17 28); --accent-12:color-mix(in oklch,var(--accent) 12%,transparent);
+  --accent-30:color-mix(in oklch,var(--accent) 30%,transparent);
+  --mono:"JetBrains Mono",ui-monospace,monospace; --sans:"Inter",ui-sans-serif,system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);padding:32px 40px 64px}
+.intro{max-width:1200px;margin:0 auto 28px}
+.kicker{font-family:var(--mono);font-size:12px;color:var(--ink-60);border:1px solid var(--ink-15);border-radius:999px;padding:4px 10px;display:inline-flex;gap:8px;align-items:center}
+.kicker i{width:6px;height:6px;border-radius:50%;background:var(--accent);display:inline-block}
+h1{font-family:var(--mono);font-weight:500;font-size:30px;margin:14px 0 6px;letter-spacing:-.01em}
+h1 span{color:var(--accent)}
+.intro p{color:var(--ink-70);margin:0;max-width:760px;line-height:1.5}
+.option{max-width:1200px;margin:36px auto 0}
+.option-head{display:flex;align-items:baseline;gap:14px;margin-bottom:12px}
+.letter{font-family:var(--mono);font-weight:700;color:var(--paper);background:var(--accent);border-radius:6px;padding:2px 9px;font-size:15px}
+.option-head h2{font-family:var(--mono);font-weight:500;font-size:18px;margin:0}
+.option-head p{margin:0;color:var(--ink-60);font-size:14px}
+
+/* app frame */
+.app{border:1px solid var(--ink-15);border-radius:12px;overflow:hidden;background:var(--paper);box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.topbar{display:flex;align-items:center;gap:16px;height:46px;padding:0 14px;border-bottom:1px solid var(--ink-15);background:var(--panel);font-family:var(--mono);font-size:13px}
+.brand{font-weight:500}.brand b{color:var(--accent);font-weight:500}
+.file{color:var(--ink-60)}
+.spacer{flex:1}
+.chip{border:1px solid var(--ink-15);border-radius:6px;padding:4px 9px;color:var(--ink-70);display:inline-flex;gap:6px;align-items:center}
+.chip em{font-style:normal;color:var(--ink)}
+.btn{border-radius:6px;padding:5px 11px;background:var(--ink);color:var(--paper);font-weight:500}
+.body{display:grid;grid-template-columns:200px 1fr 230px;min-height:400px}
+.side{border-right:1px solid var(--ink-15);padding:14px 10px;font-family:var(--mono);font-size:13px}
+.label{font-family:var(--mono);font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--ink-40);margin:4px 6px 10px}
+.sec{padding:7px 8px;border-radius:6px;color:var(--ink-70);display:flex;justify-content:space-between}
+.sec small{color:var(--ink-40)}
+.sec.on{background:var(--accent-12);color:var(--ink);box-shadow:inset 2px 0 0 var(--accent)}
+.sec.add{color:var(--ink-40);margin-top:6px}
+.main{padding:18px 22px;overflow:auto}
+.toolbar{display:flex;gap:6px;margin-bottom:16px;font-family:var(--mono);font-size:12px;flex-wrap:wrap}
+.tool{border:1px solid var(--ink-15);border-radius:4px;padding:4px 8px;color:var(--ink-70)}
+.tool.on{border-color:var(--accent-30);background:var(--accent-12);color:var(--ink)}
+.sechead{font-family:var(--mono);font-size:13px;color:var(--ink-60);margin:0 0 10px;display:flex;gap:10px;align-items:center}
+.sechead b{color:var(--ink);font-weight:500}
+.tag{font-size:11px;border:1px solid var(--ink-15);border-radius:999px;padding:1px 8px}
+.plugins{border-left:1px solid var(--ink-15);padding:14px 12px;font-size:13px}
+.plug{border:1px dashed var(--ink-25);border-radius:8px;padding:10px;margin-bottom:10px;color:var(--ink-60)}
+.plug h4{margin:0 0 4px;font-family:var(--mono);font-weight:500;font-size:12px;color:var(--ink-70)}
+.plug p{margin:0;font-size:12px;line-height:1.4}
+.status{display:flex;gap:18px;height:30px;align-items:center;padding:0 14px;border-top:1px solid var(--ink-15);background:var(--panel);font-family:var(--mono);font-size:11.5px;color:var(--ink-60)}
+.status kbd{font-family:var(--mono);border:1px solid var(--ink-25);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--ink-70);font-size:11px}
+.status .pos{color:var(--ink)}
+
+/* A: text tab */
+.txt{font-family:var(--mono);font-size:15px;line-height:1.5;white-space:pre;color:var(--ink-60)}
+.txt .n{color:var(--ink)}
+.txt .lbl{color:var(--ink-40)}
+.txt .pm{color:var(--accent)}
+.txt .cur{background:var(--accent);color:var(--paper);border-radius:2px}
+.txt .row{display:block}
+
+/* B: graphic tab */
+svg text{font-family:var(--mono)}
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <span class="kicker"><i></i>taslak · görünüm seçimi</span>
+  <h1>tab<span>.editor</span> — A mı, B mi?</h1>
+  <p>İki taslakta da aynı riff ve aynı arayüz var: solda bölümler, ortada editör, sağda eklenti yuvaları. İkisi de tam bir uygulama arayüzü. Değişen tek şey, tab'ın ortada nasıl görüneceği ve düzenleneceği. Turuncu kutu imleç.</p>
+</div>
+
+<section class="option">
+  <div class="option-head"><span class="letter">A</span><h2>Metin tab'ı</h2><p>İnternetteki tab'lara benzer, kod editörü gibi yazılır</p></div>
+  <div class="app" id="appA"></div>
+</section>
+
+<section class="option">
+  <div class="option-head"><span class="letter">B</span><h2>Grafik tab'ı</h2><p>Ölçüler, süre çubukları, nota gibi çizilmiş tab</p></div>
+  <div class="app" id="appB"></div>
+</section>
+
+<script>
+// Same model drives both views.
+const tuning = ['D','A','F','C','G','C']; // Drop C, high → low
+const P = (o, pm=false) => ({n:o, pm});
+const pc = (f) => ({3:f+2, 4:f+2, 5:f}); // power chord on low 3 strings
+const measures = [
+  [P({5:0},1),P({5:0},1),P({5:0},1),P({5:0},1),P(pc(3)),P({5:0},1),P(pc(5)),P({5:0},1)],
+  [P({5:0},1),P({5:0},1),P(pc(7)),P({5:0},1),P(pc(5)),P(pc(3)),P({2:5}),P({2:7})],
+];
+const cursor = {m:1, c:6, s:2};
+
+function shell(id, editorHtml){
+  document.getElementById(id).innerHTML = `
+  <div class="topbar">
+    <span class="brand">tab<b>.editor</b></span><span class="file">gojira-tarzi-riff.tab</span>
+    <span class="spacer"></span>
+    <span class="chip">akort <em>Drop C ▾</em></span><span class="chip">ölçü <em>4/4</em></span>
+    <span class="chip">⌘K komutlar</span><span class="btn">dışa aktar</span>
+  </div>
+  <div class="body">
+    <div class="side">
+      <div class="label">bölümler</div>
+      <div class="sec">Intro <small>4</small></div>
+      <div class="sec on">Riff 1 <small>2</small></div>
+      <div class="sec">Verse <small>8</small></div>
+      <div class="sec">Riff 1 ×2 <small>↺</small></div>
+      <div class="sec">Breakdown <small>4</small></div>
+      <div class="sec add">+ bölüm ekle</div>
+    </div>
+    <div class="main">
+      <div class="toolbar">
+        <span class="tool on">♪ 1/8</span><span class="tool">1/16</span><span class="tool">1/4</span>
+        <span class="tool">PM</span><span class="tool">h/p</span><span class="tool">/ slide</span><span class="tool">b bend</span><span class="tool">~ vib</span><span class="tool">x ölü</span>
+      </div>
+      <div class="sechead"><b>Riff 1</b><span class="tag">2 ölçü</span><span class="tag">×2 tekrar</span></div>
+      ${editorHtml}
+    </div>
+    <div class="plugins">
+      <div class="label">eklentiler</div>
+      <div class="plug"><h4>▶ YouTube paneli</h4><p>Videoyu yanda aç, döngüye al, yavaşlat.</p></div>
+      <div class="plug"><h4>◎ Ekrandan tab oku · AI</h4><p>Ekran görüntüsünden taslak tab.</p></div>
+      <div class="plug"><h4>+ eklenti yükle</h4><p>Topluluğun yazdığı eklentiler.</p></div>
+    </div>
+  </div>
+  <div class="status">
+    <span class="pos">ölçü 2 · vuruş 4 · tel 3</span>
+    <span><kbd>0-9</kbd> perde</span><span><kbd>↑</kbd><kbd>↓</kbd> tel</span><span><kbd>←</kbd><kbd>→</kbd> ilerle</span>
+    <span><kbd>P</kbd> palm mute</span><span><kbd>Ctrl</kbd>+<kbd>G</kbd> bölüm yap</span>
+  </div>`;
+}
+
+// ---- A: text
+function renderA(){
+  const widths = measures.map(m => m.map(col => Math.max(1, ...Object.values(col.n).map(f => String(f).length))));
+  let pmLine = '  ';
+  measures.forEach((m,mi)=>{ pmLine += ' '; m.forEach((col,ci)=>{ const w=widths[mi][ci]+1; const prev = ci>0 && m[ci-1].pm;
+    pmLine += col.pm ? '<span class="pm">'+(prev?'-'.repeat(w):'PM'.padEnd(w,'-'))+'</span>' : ' '.repeat(w); }); pmLine += ' '; });
+  let rows = [`<span class="row">${pmLine}</span>`];
+  tuning.forEach((t,s)=>{
+    let line = `<span class="lbl">${t}|</span>`;
+    measures.forEach((m,mi)=>{
+      line += '-';
+      m.forEach((col,ci)=>{
+        const w = widths[mi][ci]; const f = col.n[s];
+        let cell = f===undefined ? '-'.repeat(w) : `<span class="n">${String(f).padEnd(w,'-')}</span>`;
+        if (cursor.m===mi && cursor.c===ci && cursor.s===s) cell = `<span class="cur">${f===undefined?'-'.repeat(w):String(f).padEnd(w,'-')}</span>`;
+        line += cell + '-';
+      });
+      line += '<span class="lbl">|</span>';
+    });
+    rows.push(`<span class="row">${line}</span>`);
+  });
+  shell('appA', `<div class="txt">${rows.join('')}</div>`);
+}
+
+// ---- B: graphic
+function renderB(){
+  const sp = 16, top = 34, colW = 26, padL = 24, mPad = 12;
+  const mW = measures[0].length*colW + mPad*2;
+  const W = padL + measures.length*mW + 4, H = top + sp*5 + 60;
+  let s = `<svg style="width:100%;height:auto;display:block" viewBox="0 0 ${W} ${H}">`;
+  tuning.forEach((t,i)=>{ s += `<text x="10" y="${top+i*sp+4}" font-size="11" fill="rgba(230,233,237,.4)">${t}</text>`; });
+  for(let i=0;i<6;i++) s += `<line x1="${padL}" x2="${W-4}" y1="${top+i*sp}" y2="${top+i*sp}" stroke="rgba(230,233,237,.2)"/>`;
+  measures.forEach((m,mi)=>{
+    const x0 = padL + mi*mW;
+    s += `<line x1="${x0}" x2="${x0}" y1="${top}" y2="${top+sp*5}" stroke="rgba(230,233,237,.45)"/>`;
+    s += `<text x="${x0+4}" y="${top-20}" font-size="10" fill="rgba(230,233,237,.4)">${mi+1}</text>`;
+    m.forEach((col,ci)=>{
+      const x = x0 + mPad + ci*colW + colW/2;
+      if (col.pm) s += `<text x="${x}" y="${top-8}" font-size="10" text-anchor="middle" fill="oklch(.62 .17 28)">PM</text>`;
+      Object.entries(col.n).forEach(([str,f])=>{
+        const y = top + str*sp, on = cursor.m===mi && cursor.c===ci && cursor.s==str;
+        s += `<rect x="${x-8}" y="${y-8}" width="16" height="16" rx="3" fill="${on?'oklch(.62 .17 28)':'#0d1117'}"/>`;
+        s += `<text x="${x}" y="${y+4.5}" font-size="13" text-anchor="middle" fill="${on?'#0d1117':'#e6e9ed'}">${f}</text>`;
+      });
+      if (cursor.m===mi && cursor.c===ci && col.n[cursor.s]===undefined){
+        const y = top + cursor.s*sp; s += `<rect x="${x-8}" y="${y-8}" width="16" height="16" rx="3" fill="none" stroke="oklch(.62 .17 28)" stroke-width="2"/>`;
+      }
+      s += `<line x1="${x}" x2="${x}" y1="${top+sp*5+10}" y2="${top+sp*5+34}" stroke="rgba(230,233,237,.7)"/>`;
+    });
+    for (let g=0; g<2; g++){
+      const xa = x0 + mPad + g*4*colW + colW/2, xb = xa + 3*colW;
+      s += `<line x1="${xa}" x2="${xb}" y1="${top+sp*5+34}" y2="${top+sp*5+34}" stroke="rgba(230,233,237,.7)" stroke-width="3"/>`;
+    }
+  });
+  s += `<line x1="${W-4}" x2="${W-4}" y1="${top}" y2="${top+sp*5}" stroke="rgba(230,233,237,.45)"/></svg>`;
+  shell('appB', s);
+}
+renderA(); renderB();
+</script>
+</body>
+</html>
