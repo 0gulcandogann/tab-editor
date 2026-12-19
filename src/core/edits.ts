@@ -12,7 +12,7 @@ export type Edit =
   | { type: 'toggleSlide'; measureId: string; beat: number; string: number }
   | { type: 'toggleBend'; measureId: string; beat: number; string: number }
   | { type: 'togglePalmMute'; measureId: string; beat: number }
-  | { type: 'addMeasure'; sectionId: string; at: number }
+  | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
   | { type: 'setTuning'; tuning: number[] }
 
 export const MAX_FRET = 24
@@ -105,7 +105,8 @@ export function applyEdit(score: Score, edit: Edit): Score {
     case 'addMeasure': {
       const section = s.sections.find(x => x.id === edit.sectionId)
       if (!section) throw new Error(`unknown section ${edit.sectionId}`)
-      const m = emptyMeasure()
+      if (edit.measureId && s.measures.some(x => x.id === edit.measureId)) throw new Error(`measure ${edit.measureId} exists`)
+      const m = emptyMeasure(edit.measureId)
       s.measures.push(m)
       const at = Math.max(0, Math.min(edit.at, section.measureIds.length))
       section.measureIds.splice(at, 0, m.id)

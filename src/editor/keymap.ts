@@ -1,6 +1,6 @@
 import { applyEdit, MAX_FRET, type Edit, type NoteFlag } from '../core/edits'
 import { measureFill } from '../core/duration'
-import type { Beat, Duration, DurationValue, Score } from '../core/model'
+import { newId, type Beat, type Duration, type DurationValue, type Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { initialCursor, type Cursor } from './cursor'
 
@@ -94,10 +94,12 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
         return done([{ type: 'insertBeat', measureId, at: beats.length, duration: cursor.duration }], { ...cursor, beat: cursor.beat + 1 })
       }
       const section = score.sections.find(s => s.id === ref.sectionId)!
-      const edit: Edit = { type: 'addMeasure', sectionId: section.id, at: section.measureIds.indexOf(measureId) + 1 }
+      const newMeasureId = newId()
+      const edit: Edit = { type: 'addMeasure', sectionId: section.id, at: section.measureIds.indexOf(measureId) + 1, measureId: newMeasureId }
       // Linked sections can shift earlier indices, so locate the new last ref by applying the edit.
       const after = readingOrder(applyEdit(score, edit))
-      return done([edit], { ...cursor, ref: after.length - 1, beat: 0 })
+      const sized: Edit = { type: 'setDuration', measureId: newMeasureId, beat: 0, duration: cursor.duration }
+      return done([edit, sized], { ...cursor, ref: after.length - 1, beat: 0 })
     }
     case '-': {
       const v = Math.min(64, beat.duration.value * 2) as DurationValue

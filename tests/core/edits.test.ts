@@ -82,6 +82,13 @@ test('addMeasure inserts an empty measure into the section', () => {
   expect(t.measures[1]!.voices[0]!.beats).toHaveLength(1)
 })
 
+test('addMeasure uses the given measureId so re-applying is deterministic', () => {
+  const { s } = setup()
+  const e: Edit = { type: 'addMeasure', sectionId: s.sections[0]!.id, at: 1, measureId: 'm-new' }
+  expect(applyEdit(s, e).sections[0]!.measureIds[1]).toBe('m-new')
+  expect(applyEdit(s, e)).toEqual(applyEdit(s, e))
+})
+
 test('setTuning changes tuning and keeps frets', () => {
   const { s, measureId } = setup()
   let t = applyEdit(s, { type: 'setNote', measureId, beat: 0, string: 5, fret: 3 })

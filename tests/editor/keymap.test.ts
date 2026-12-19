@@ -63,6 +63,13 @@ test('→ at end of a full measure adds a measure and moves the cursor into it',
   expect(c).toMatchObject({ ref: 1, beat: 0 })
 })
 
+test('a measure added by → starts with a beat of cursor.duration', () => {
+  const eighths = run(createScore(), [key('-'), ...Array.from({ length: 8 }, () => key('ArrowRight'))])
+  expect(eighths.c).toMatchObject({ ref: 1, beat: 0 })
+  expect(beatsAt(eighths.s, 1)).toHaveLength(1)
+  expect(beatsAt(eighths.s, 1)[0]!.duration).toEqual({ value: 8, dots: 0 })
+})
+
 test('→ in the middle moves without edits; ← crosses back to the previous measure', () => {
   const r = run(createScore(), [key('ArrowRight'), key('ArrowRight'), key('ArrowRight'), key('ArrowRight')])
   const back = run(r.s, [key('ArrowLeft')], r.c)

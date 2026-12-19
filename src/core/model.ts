@@ -84,8 +84,8 @@ export function restBeat(duration: Duration = { value: 4, dots: 0 }): Beat {
   return { id: newId(), duration: { ...duration }, rest: true, notes: [] }
 }
 
-export function emptyMeasure(): Measure {
-  return { id: newId(), voices: [{ beats: [restBeat()] }] }
+export function emptyMeasure(id: string = newId()): Measure {
+  return { id, voices: [{ beats: [{ ...restBeat(), id: `${id}.0` }] }] }
 }
 
 export function createScore(opts: { tuning?: number[] } = {}): Score {
