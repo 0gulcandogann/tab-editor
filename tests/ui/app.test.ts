@@ -116,6 +116,19 @@ test('tuning select applies setTuning and keeps frets', () => {
   expect(root.innerHTML).toContain('>3<')
 })
 
+test('key select applies setKeySignature and draws two sharps for D', () => {
+  const { root, app } = mount()
+  const sel = root.querySelector('select[data-action="key"]') as HTMLSelectElement
+  expect([...sel.options].map(o => o.textContent)).toEqual(['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'])
+  expect(sel.value).toBe('0')
+  sel.value = '2'
+  sel.dispatchEvent(new Event('change', { bubbles: true }))
+  expect(app.store.get().keySignature).toBe(2)
+  expect(root.innerHTML.split('class="n-acc n-keysig"').length - 1).toBe(2)
+  app.store.undo()
+  expect(sel.value).toBe('0')
+})
+
 test('keys typed into the tuning select are not treated as tab entry', () => {
   const { root, app } = mount()
   const sel = root.querySelector('select[data-action="tuning"]') as HTMLSelectElement

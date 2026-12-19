@@ -2,6 +2,9 @@ import { createStore, type Store } from '../core/store'
 import { createScore } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
+
+/** Major key names for key signatures -7..7. */
+const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
@@ -43,6 +46,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
       <span class="brand">tab<b>.editor</b></span><span class="file">untitled.tabe</span>
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
       <span class="chip">time <em data-role="time"></em></span>
       <button class="chip" disabled title="coming soon">Ctrl K commands</button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
@@ -68,6 +72,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T
   const editor = $<HTMLElement>('[data-role="editor"]')
   const tuningSel = $<HTMLSelectElement>('select[data-action="tuning"]')
+  const keySel = $<HTMLSelectElement>('select[data-action="key"]')
   const themeBtn = $<HTMLButtonElement>('[data-action="theme"]')
 
   function render() {
@@ -98,6 +103,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     $<HTMLElement>('[data-role="duration"]').textContent = `♪ ${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}`
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
     if (tuningName) tuningSel.value = tuningName
+    keySel.value = String(score.keySignature)
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}`
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
   }
@@ -140,6 +146,11 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
   root.addEventListener('mousedown', e => {
     if ((e.target as Element).closest?.('[data-key], [data-action="theme"]')) e.preventDefault()
+  }, { signal })
+
+  keySel.addEventListener('change', () => {
+    store.apply([{ type: 'setKeySignature', keySignature: Number(keySel.value) }])
+    keySel.blur()
   }, { signal })
 
   tuningSel.addEventListener('change', () => {
