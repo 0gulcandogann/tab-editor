@@ -1,12 +1,20 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the tab.editor window may do. The app's own commands (read_text, write_text, write_bytes, initial_file) are allowed by default.",
-  "windows": ["main"],
+  "description": "What the tab.editor window may do: its title, its own window buttons and drag region (the window has no system frame), and the app's own file commands (read_text, write_text, write_bytes, initial_file), which are allowed by default.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:default",
     "core:window:allow-set-title",
     "core:window:allow-destroy",
-    "dialog:default"
+    "dialog:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-theme"
   ]
 }

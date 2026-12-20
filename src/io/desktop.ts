@@ -4,6 +4,7 @@
  */
 import { withExt, type FileIO, type FileRef, type OpenedFile } from './files'
 import type { DesktopHooks } from '../ui/app'
+import type { WindowControls } from '../ui/frame'
 
 interface Filter { name: string; extensions: string[] }
 
@@ -91,5 +92,19 @@ export async function desktopHooks(): Promise<DesktopHooks> {
         if (!(await fn())) event.preventDefault()
       })
     },
+  }
+}
+
+/** The real window's buttons and backdrop, for the glass frame. */
+export async function windowControls(): Promise<WindowControls> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  const win = getCurrentWindow()
+  return {
+    minimize: () => { void win.minimize() },
+    toggleMaximize: () => { void win.toggleMaximize() },
+    close: () => { void win.close() },
+    isMaximized: () => win.isMaximized(),
+    onResized: fn => { void win.onResized(() => fn()) },
+    setTheme: theme => { void win.setTheme(theme) },
   }
 }

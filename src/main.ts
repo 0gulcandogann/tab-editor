@@ -16,16 +16,20 @@ const LOAD_TIMEOUT_MS = 2000
 
 const root = document.getElementById('app')
 if (root) {
+  // in the desktop app the glass window frame goes up first, while the last session loads
+  const shell = isDesktop() ? startDesktop(root) : null
   const autosave = idbAutosave()
   // never leave the page blank if IndexedDB hangs
   const timeout = new Promise<{ notice: string }>(resolve =>
     setTimeout(() => resolve({ notice: 'Your last session took too long to load, so a new song was started.' }), LOAD_TIMEOUT_MS))
   const restored = await Promise.race([restoreSession(autosave), timeout])
-  if (isDesktop()) {
+  if (shell) {
     // the desktop app (Tauri): native dialogs, window title, and the file it was started with
-    const desktop = await import('./io/desktop')
-    const bridge = await desktop.tauriBridge()
-    const app = mountApp(root, { ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge), desktop: await desktop.desktopHooks() })
+    const { desktop, bridge, frame, hooks } = await shell
+    const app = mountApp(frame.content, {
+      ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
+      desktop: { ...hooks, setTitle: title => { frame.setTitle(title); hooks.setTitle(title) } },
+    })
     await app.ready
     try {
       const file = await desktop.initialFile(bridge)
@@ -36,4 +40,11 @@ if (root) {
   } else {
     mountApp(root, { ...restored, autosave, plugins: builtinPlugins })
   }
+}
+
+async function startDesktop(root: HTMLElement) {
+  const [desktop, { mountFrame }] = await Promise.all([import('./io/desktop'), import('./ui/frame')])
+  const frame = mountFrame(root, await desktop.windowControls())
+  const [bridge, hooks] = await Promise.all([desktop.tauriBridge(), desktop.desktopHooks()])
+  return { desktop, bridge, frame, hooks }
 }

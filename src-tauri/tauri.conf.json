@@ -11,7 +11,21 @@
   },
   "app": {
     "windows": [
-      { "title": "tab.editor", "width": 1280, "height": 800, "minWidth": 900, "minHeight": 600 }
+      {
+        "title": "tab.editor",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600,
+        "decorations": false,
+        "transparent": true,
+        "shadow": true,
+        "windowEffects": {
+          "effects": [
+            "mica"
+          ]
+        }
+      }
     ],
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
@@ -20,14 +34,31 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "shortDescription": "Guitar tab and notation editor",
     "fileAssociations": [
-      { "ext": ["tabe"], "name": "tab.editor song", "description": "tab.editor song", "role": "Editor" }
+      {
+        "ext": [
+          "tabe"
+        ],
+        "name": "tab.editor song",
+        "description": "tab.editor song",
+        "role": "Editor"
+      }
     ],
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
     }
   }
 }
