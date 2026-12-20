@@ -179,12 +179,13 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     if (tuningName) tuningSel.value = tuningName
     keySel.value = String(score.keySignature)
     const sel = selectedRange(cursor)
-    const selKey = sel ? `${sel.from}-${sel.to}` : ''
-    if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
     fileBtn.textContent = fileName + (dirty ? ' •' : '')
+    // tell plugins only once the page shows the new selection
+    const selKey = sel ? `${sel.from}-${sel.to}` : ''
+    if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
   }
 
   // ---- files ----
@@ -226,7 +227,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     const importer = lower.endsWith('.tabe') ? undefined : importers.find(i => i.extensions.some(x => lower.endsWith(x)))
     let score: Score
     try {
-      score = importer ? await host.runImporter(importer.id, opened.text) : parseScore(opened.text)
+      const got = importer ? await host.runImporter(importer.id, opened.text) : parseScore(opened.text)
+      if (!got) return // the plugin failed and was reported
+      score = got
     } catch (e) {
       if (!importer && !(e instanceof FormatError)) throw e
       toast(`Could not open ${opened.name}: ${errText(e)}`)
@@ -506,6 +509,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       exportMenu.insertBefore(b, exportMenu.querySelector('[data-op="print"]'))
     }
   }
-  const ready = host.activate(deps.plugins ?? []).then(() => { if (!signal.aborted) showPlugins() })
+  const ready = host.activate(deps.plugins ?? [], () => { if (!signal.aborted) showPlugins() })
   return { store, destroy: () => life.abort(), ready }
 }

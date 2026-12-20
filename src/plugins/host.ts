@@ -1,5 +1,5 @@
 import { applyEdit } from '../core/edits'
-import { validateScore } from '../core/format'
+import { FormatError, validateScore } from '../core/format'
 import type { Score } from '../core/model'
 import type { Store } from '../core/store'
 import { API_VERSION, PluginEditError, type ExporterSpec, type ImporterSpec, type PanelSpec, type Plugin, type PluginContext, type PluginEvent } from './api'
@@ -17,7 +17,8 @@ export type HostExporter = ExporterSpec & { plugin: string }
 export type HostImporter = ImporterSpec & { plugin: string }
 
 export interface PluginHost {
-  activate(plugins: Plugin[]): Promise<void>
+  /** activates the plugins side by side; `onSettled` runs as each one finishes */
+  activate(plugins: Plugin[], onSettled?: () => void): Promise<void>
   commands(): HostCommand[]
   /** errors are reported, never thrown */
   runCommand(id: string): Promise<void>
@@ -28,8 +29,8 @@ export interface PluginHost {
   importers(): HostImporter[]
   /** runs an exporter; null (and a report) if it fails */
   runExporter(id: string, score?: Score): Promise<Blob | null>
-  /** runs an importer and checks its song; throws FormatError for an invalid song */
-  runImporter(id: string, text: string): Promise<Score>
+  /** runs an importer: null (and a report) if the plugin throws; FormatError naming the importer for an invalid song */
+  runImporter(id: string, text: string): Promise<Score | null>
   emit(event: PluginEvent): void
   addBuiltinCommand(id: string, title: string, run: () => void | Promise<void>): void
 }
@@ -41,14 +42,26 @@ const RESERVED = new Set([
   'Ctrl+Enter', 'Ctrl+Backspace', 'Ctrl+ArrowLeft', 'Ctrl+ArrowRight', 'Ctrl+ArrowUp', 'Ctrl+ArrowDown',
 ])
 
-/** 'Ctrl+Alt+Shift+K'; Cmd counts as Ctrl; single letters are upper case. */
-export function keyName(e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): string {
+/**
+ * 'Ctrl+Alt+Shift+K'; Cmd counts as Ctrl; single letters are upper case.
+ * With a modifier, letters and digits come from the physical key (`code`), so Option+T on a Mac
+ * ('†'), Ctrl+Shift+1 ('!') and AltGr layouts still give 'T' and '1'.
+ */
+export function keyName(e: { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }): string {
   const parts: string[] = []
   if (e.ctrlKey || e.metaKey) parts.push('Ctrl')
   if (e.altKey) parts.push('Alt')
   if (e.shiftKey) parts.push('Shift')
-  parts.push(e.key.length === 1 ? e.key.toUpperCase() : e.key)
+  const physical = parts.length ? /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code ?? '') : null
+  const key = physical ? (physical[1] ?? physical[2]!) : e.key
+  parts.push(key.length === 1 ? key.toUpperCase() : key)
   return parts.join('+')
+}
+
+const EXTENSION = /^\.[a-z0-9]{1,15}$/i
+function checkExtension(x: unknown): string {
+  if (typeof x !== 'string' || !EXTENSION.test(x)) throw new Error(`"${String(x)}" is not a file extension like ".txt"`)
+  return x.toLowerCase()
 }
 
 function parseKey(key: string): string {
@@ -70,6 +83,7 @@ export function createPluginHost(deps: HostDeps): PluginHost {
   const importers: HostImporter[] = []
   const listeners: { event: PluginEvent; plugin: string; fn: () => void }[] = []
   const pluginIds = new Set<string>()
+  let emitting = false
 
   const guard = <T>(plugin: string, fn: () => T): T | undefined => {
     try { return fn() } catch (e) { deps.report(plugin, e); return undefined }
@@ -95,7 +109,7 @@ export function createPluginHost(deps: HostDeps): PluginHost {
         add(key, commandId) {
           const k = parseKey(key)
           if (!/^(Ctrl|Alt)\+/.test(k)) throw new Error(`the shortcut ${k} needs Ctrl or Alt`)
-          if (RESERVED.has(k)) throw new Error(`the shortcut ${k} is used by the editor`)
+          if (RESERVED.has(k) || RESERVED.has(k.replace('+Shift', ''))) throw new Error(`the shortcut ${k} is used by the editor`)
           if (keys.has(k)) throw new Error(`the shortcut ${k} is already taken`)
           if (!commands.has(commandId)) throw new Error(`no command "${commandId}"`)
           keys.set(k, commandId)
@@ -114,15 +128,17 @@ export function createPluginHost(deps: HostDeps): PluginHost {
       score: {
         get: () => structuredClone(deps.store.get()),
         apply(edits) {
-          const list = structuredClone(edits)
+          if (emitting) throw new PluginEditError('a plugin cannot change the song while it handles an event')
+          if (Array.isArray(edits) && edits.length === 0) return
           let next: Score
           try {
-            next = list.reduce(applyEdit, deps.store.get())
-            validateScore(structuredClone(next))
+            const list = structuredClone(edits)
+            // the checked, rebuilt song is what gets stored, never the raw result
+            next = validateScore(list.reduce(applyEdit, deps.store.get()))
           } catch (e) {
             throw new PluginEditError(e instanceof Error ? e.message : String(e))
           }
-          deps.store.apply(list)
+          deps.store.commit(next)
         },
       },
       selection: {
@@ -140,28 +156,34 @@ export function createPluginHost(deps: HostDeps): PluginHost {
           return off
         },
       },
-      exporters: { register(spec) { own(spec.id, 'exporter'); track(exporters, { ...spec, plugin: name }) } },
-      importers: { register(spec) { own(spec.id, 'importer'); track(importers, { ...spec, extensions: spec.extensions.map(x => x.toLowerCase()), plugin: name }) } },
+      exporters: { register(spec) { own(spec.id, 'exporter'); track(exporters, { ...spec, extension: checkExtension(spec.extension), plugin: name }) } },
+      importers: { register(spec) { own(spec.id, 'importer'); track(importers, { ...spec, extensions: spec.extensions.map(checkExtension), plugin: name }) } },
       notify: message => deps.notify(String(message)),
     }
   }
 
   return {
-    async activate(plugins) {
+    async activate(plugins, onSettled) {
+      const runs: Promise<void>[] = []
       for (const p of plugins) {
         const name = p.name || p.id
         if (!PLUGIN_ID.test(p.id ?? '')) { deps.report(name, new Error(`bad plugin id "${p.id}"`)); continue }
         if (pluginIds.has(p.id)) { deps.report(name, new Error(`plugin "${p.id}" is already loaded`)); continue }
         if ((p.apiVersion ?? 1) > API_VERSION) { deps.report(name, new Error('this plugin needs a newer version of tab.editor')); continue }
+        pluginIds.add(p.id)
         const added: (() => void)[] = []
-        try {
-          await p.activate(contextFor(p, added))
-          pluginIds.add(p.id)
-        } catch (e) {
-          added.reverse().forEach(undo => undo())
-          deps.report(name, e)
-        }
+        // side by side: a plugin that never finishes starting does not hold back the others
+        runs.push((async () => {
+          try {
+            await p.activate(contextFor(p, added))
+          } catch (e) {
+            added.reverse().forEach(undo => undo())
+            deps.report(name, e)
+          }
+          onSettled?.()
+        })())
       }
+      await Promise.all(runs)
     },
     commands: () => [...commands.values()].map(({ id, title, plugin }) => ({ id, title, plugin })),
     async runCommand(id) {
@@ -177,7 +199,9 @@ export function createPluginHost(deps: HostDeps): PluginHost {
       const x = exporters.find(e => e.id === id)
       if (!x) return null
       try {
-        return toBlob(await x.export(structuredClone(score ?? deps.store.get())), x.mime)
+        const out: unknown = await x.export(structuredClone(score ?? deps.store.get()))
+        if (typeof out !== 'string' && !(out instanceof Blob)) throw new Error('the export must return text or a Blob')
+        return toBlob(out, x.mime)
       } catch (e) {
         deps.report(x.plugin, e)
         return null
@@ -186,10 +210,20 @@ export function createPluginHost(deps: HostDeps): PluginHost {
     async runImporter(id, text) {
       const x = importers.find(i => i.id === id)
       if (!x) throw new Error(`no importer "${id}"`)
-      return validateScore(await x.import(text))
+      let raw: unknown
+      try { raw = await x.import(text) } catch (e) { deps.report(x.plugin, e); return null }
+      try { return validateScore(raw) } catch (e) {
+        throw new FormatError(`${x.title} made a song that is not valid (${e instanceof Error ? e.message : String(e)})`)
+      }
     },
     emit(event) {
-      for (const l of [...listeners]) if (l.event === event) guard(l.plugin, l.fn)
+      const outer = emitting
+      emitting = true
+      try {
+        for (const l of [...listeners]) if (l.event === event) guard(l.plugin, l.fn)
+      } finally {
+        emitting = outer
+      }
     },
     addBuiltinCommand(id, title, run) {
       commands.set(id, { id, title, plugin: 'tab.editor', run })

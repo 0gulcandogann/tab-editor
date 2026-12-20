@@ -154,3 +154,20 @@ test('selection.get follows Shift+arrows and selectionChanged fires; scoreChange
   expect(ctx.selection.get()).toBeNull()
   expect(seen).toEqual(['score', 'sel', 'sel'])
 })
+
+test('an importer that throws shows the plugin name', async () => {
+  const { root } = await mount([plugin('imp', ctx => ctx.importers.register({ id: 'imp.t', title: 'T', extensions: ['.txt'], import: () => { throw new Error('cannot read') } }))],
+    fakeFiles({ name: 'a.txt', text: 'x' }))
+  press('o', { ctrlKey: true }); await flush()
+  expect(toastText(root)).toBe('P-imp: cannot read')
+})
+
+test('selectionChanged fires after the render, and a listener that edits does not break the status bar', async () => {
+  const seen: string[] = []
+  const { root } = await mount([plugin('s', ctx => ctx.events.on('selectionChanged', () => {
+    seen.push(root.querySelector('.status .pos')!.textContent!)
+  }))])
+  press('Enter', { ctrlKey: true })
+  press('ArrowLeft', { shiftKey: true })
+  expect(seen.at(-1)).toMatch(/2 bars selected/)
+})

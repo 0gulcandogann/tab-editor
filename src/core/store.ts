@@ -10,6 +10,8 @@ export interface Store {
    * With mergeWithPrevious, the result replaces the last entry (e.g. the second digit of fret 12).
    */
   apply(edits: Edit[], opts?: { mergeWithPrevious?: boolean }): void
+  /** Makes `score` the current song as one history entry (a plugin edit, already checked). */
+  commit(score: Score): void
   /** Replaces the score (opening a file, a new song) and clears undo and redo. */
   reset(score: Score): void
   undo(): void
@@ -37,6 +39,13 @@ export function createStore(initial: Score): Store {
       }
       future = []
       current = next
+      emit()
+    },
+    commit(score) {
+      past.push(current)
+      if (past.length > HISTORY_LIMIT) past.shift()
+      future = []
+      current = score
       emit()
     },
     reset(score) {

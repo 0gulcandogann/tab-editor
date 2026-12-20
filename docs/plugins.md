@@ -34,8 +34,8 @@ user sees a short message. The editor and the other plugins keep working.
 | `ctx.score.get()` | A copy of the song. Changing the copy changes nothing. |
 | `ctx.score.apply(edits)` | Changes the song with the editor's own edits. All of them apply as **one undo step**, or none do: an invalid list throws `PluginEditError`. |
 | `ctx.selection.get()` | The selected bars as `{ measureIds }` in reading order, or `null`. |
-| `ctx.events.on('scoreChanged' \| 'selectionChanged', fn)` | Calls `fn` after every change. Returns a function that stops it. |
-| `ctx.exporters.register({ id, title, extension, mime, export })` | Adds an entry to the **export** menu. `export(score)` returns a string or a Blob, which is downloaded as `<song name><extension>`. |
+| `ctx.events.on('scoreChanged' \| 'selectionChanged', fn)` | Calls `fn` after every change. Returns a function that stops it. A listener may read the song but not change it: `score.apply` inside a listener throws, so plugins cannot loop. |
+| `ctx.exporters.register({ id, title, extension, mime, export })` | Adds an entry to the **export** menu. `export(score)` returns a string or a Blob, which is downloaded as `<song name><extension>`. Extensions look like `.txt`. |
 | `ctx.importers.register({ id, title, extensions, import })` | Lets **Open…** read other files. `import(text)` returns a song, which is checked like a `.tabe` file before it opens. |
 | `ctx.notify(message)` | Shows a short message, e.g. "Copied". |
 
@@ -50,12 +50,14 @@ The full list, with its fields, is the `Edit` type in [`src/core/edits.ts`](../s
 - `replaceMeasures` — "write these bars here": replaces a range of a section's bars with new ones in one step.
   This is the bulk path for plugins that generate tab, such as AI plugins.
 
-Every result is checked with the same rules as a `.tabe` file. For example, a fret above 24, a bar used in two places,
+Every result is checked with the same rules as a `.tabe` file, and the checked copy is what gets stored (unknown fields are dropped, missing `notes` become `[]`). For example, a fret above 24, a bar used in two places,
 or an empty section are refused, and the song is left exactly as it was.
 
 ## Rules
 
 - Ids of commands, panels, exporters and importers start with `<plugin id>.`.
+- Shortcuts match the physical key, so `Alt+T` also works on a Mac (where Option+T types `†`). Shift variants of the editor's shortcuts are taken too.
+- Plugins start side by side: a slow `activate` (one that waits for the network, say) does not hold back the others.
 - An error thrown by your plugin (in `activate`, a command, a panel, an exporter, an importer or an event listener)
   becomes a message like `My plugin: <error message>`. It never stops the editor.
 - Do not reach into the page outside the element your panel gets.
