@@ -37,6 +37,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
 - **Light and dark themes.**
+- **Tab from image** (desktop app). Paste or drop a screenshot of tab, for example from a video, and it is read into a new section that you can edit. It uses Claude or ChatGPT, either through your own subscription or with an API key ([setup](#tab-from-image)).
 - **Plugins.** A small JavaScript API for commands, panels, file importers and exporters. The plain-text tab export is itself a plugin.
 
 <p align="center">
@@ -56,6 +57,26 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 - **Windows:** if SmartScreen warns about an unknown publisher, choose *More info*, then *Run anyway*.
 - **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
 - **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
+
+## Tab from image
+
+The **Tab from image** panel on the right reads tab from a screenshot. Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four frames of the same riff. Press **Read tab**, and the result is added as a new section after the one you are in. `Ctrl`+`Z` removes it again.
+
+Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
+
+| Choice | What you need |
+|---|---|
+| Claude, subscription | [Claude Code](https://claude.com/claude-code) installed. Run `claude` once and sign in with your Claude account. |
+| ChatGPT, subscription | [Codex CLI](https://developers.openai.com/codex) installed. Run `codex` once and sign in with your ChatGPT account. |
+| Claude or ChatGPT, API key | A key from the Claude Console or the OpenAI platform, pasted into AI settings. |
+
+How it handles your account and your images:
+
+- tab.editor never sees your Claude or ChatGPT sign-in. With a subscription it runs the tool you installed and signed in to yourself. That tool can only read the screenshots, from a temporary folder that is deleted afterwards.
+- API keys are kept in your system's credential store (Windows Credential Manager, macOS Keychain, Secret Service on Linux), not in the app.
+- Screenshots are sent only to the provider you choose, and only when you press **Read tab**.
+
+Screenshots rarely show the rhythm, so check the note lengths after reading.
 
 ## Keyboard
 
