@@ -1,113 +1,75 @@
-/* The desktop window frame (desktop app only): liquid glass over the Windows 11 Mica backdrop,
-   with the app on a rounded card inside it. */
+/* The desktop window frame (desktop app only): a plain frosted, see-through title bar over the
+   Windows backdrop, with flat Windows-style window buttons. The app itself is unchanged below it. */
 html.desktop, html.desktop body { background: transparent; }
 html.desktop body { overflow: hidden; }
 html.desktop #app { height: 100%; }
 
 .frame {
-  --glass-hi: rgba(255,255,255,.70);
-  --glass-lo: rgba(236,237,231,.40);
-  --glass-edge: rgba(255,255,255,.80);
-  --glass-shade: rgba(20,24,31,.12);
-  --glass-ink: rgba(20,24,31,.70);
-  --btn-hi: rgba(255,255,255,.92);
-  --btn-lo: rgba(255,255,255,.38);
-  --btn-hover-hi: rgba(255,255,255,1);
-  --btn-hover-lo: rgba(255,255,255,.62);
-  --btn-shine: rgba(255,255,255,.95);
+  --frost: rgba(236,237,231,.58);
+  --frost-ink: rgba(20,24,31,.62);
+  --frost-hover: rgba(20,24,31,.07);
+  --frost-press: rgba(20,24,31,.12);
   height: 100%;
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  padding: 0 7px 7px;
-  border-radius: 8px;
-  background:
-    radial-gradient(90% 46px at 22% -6px, rgba(255,255,255,.75), transparent 72%),
-    radial-gradient(60% 40px at 88% -10px, rgba(255,255,255,.45), transparent 70%),
-    linear-gradient(180deg, var(--glass-hi), var(--glass-lo) 52px, var(--glass-lo));
-  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px rgba(255,255,255,.28);
+  background: var(--frost);
 }
 :root[data-theme="dark"] .frame {
-  --glass-hi: rgba(46,53,64,.66);
-  --glass-lo: rgba(13,17,23,.48);
-  --glass-edge: rgba(255,255,255,.18);
-  --glass-shade: rgba(0,0,0,.45);
-  --glass-ink: rgba(230,233,237,.72);
-  --btn-hi: rgba(255,255,255,.17);
-  --btn-lo: rgba(255,255,255,.04);
-  --btn-hover-hi: rgba(255,255,255,.30);
-  --btn-hover-lo: rgba(255,255,255,.10);
-  --btn-shine: rgba(255,255,255,.28);
-  background:
-    radial-gradient(90% 46px at 22% -6px, rgba(255,255,255,.14), transparent 72%),
-    radial-gradient(60% 40px at 88% -10px, rgba(255,255,255,.08), transparent 70%),
-    linear-gradient(180deg, var(--glass-hi), var(--glass-lo) 52px, var(--glass-lo));
+  --frost: rgba(13,17,23,.58);
+  --frost-ink: rgba(230,233,237,.66);
+  --frost-hover: rgba(230,233,237,.08);
+  --frost-press: rgba(230,233,237,.13);
 }
-.frame[data-max="true"] { padding: 0; border-radius: 0; }
 
 .titlebar {
   flex: none;
-  height: 36px;
+  height: 34px;
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 0 2px 0 6px;
+  padding-left: 12px;
   font: 12px var(--mono);
-  color: var(--glass-ink);
+  color: var(--frost-ink);
   user-select: none;
   -webkit-user-select: none;
-  transition: opacity .2s;
 }
-.frame[data-max="true"] .titlebar { padding: 0 8px 0 12px; }
-.frame.inactive .titlebar { opacity: .55; }
-.tb-mark { width: 16px; height: 16px; flex: none; filter: drop-shadow(0 1px 1px rgba(0,0,0,.18)); }
-.tb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .01em; }
+.frame.inactive .titlebar { color: var(--ink-40); }
+.tb-mark { width: 14px; height: 14px; flex: none; pointer-events: none; }
+.tb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.tb-controls { display: flex; gap: 7px; padding-right: 3px; }
+.tb-controls { display: flex; align-self: stretch; }
 .tb-btn {
-  width: 32px;
-  height: 22px;
+  width: 46px;
+  height: 100%;
   padding: 0;
   display: grid;
   place-items: center;
-  border-radius: 999px;
-  border: 1px solid var(--glass-edge);
-  background: linear-gradient(180deg, var(--btn-hi), var(--btn-lo));
-  box-shadow:
-    0 1px 3px var(--glass-shade),
-    inset 0 1px 0 var(--btn-shine),
-    inset 0 -2px 4px rgba(0,0,0,.05);
-  backdrop-filter: blur(12px) saturate(170%);
-  color: var(--glass-ink);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   cursor: default;
-  transition: background .15s, color .15s, box-shadow .15s, transform .08s;
+  transition: background .1s, color .1s;
 }
-.tb-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.15; stroke-linecap: round; stroke-linejoin: round; }
-.tb-btn:hover { background: linear-gradient(180deg, var(--btn-hover-hi), var(--btn-hover-lo)); color: var(--ink); }
-.tb-btn:active { transform: scale(.93); }
-.tb-btn.close:hover {
-  color: #fff;
-  border-color: oklch(.80 .10 28 / .9);
-  background: linear-gradient(180deg, oklch(.74 .16 28), oklch(.58 .19 28));
-  box-shadow: 0 2px 10px oklch(.60 .18 28 / .45), inset 0 1px 0 rgba(255,255,255,.55), inset 0 -2px 4px rgba(0,0,0,.12);
-}
+.tb-btn svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.tb-btn:hover { background: var(--frost-hover); color: var(--ink); }
+.tb-btn:active { background: var(--frost-press); }
+.tb-btn.close:hover { background: #c42b1c; color: #fff; }
+.tb-btn.close:active { background: #a52417; color: #fff; }
 
 .frame-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border-radius: 10px;
-  overflow: hidden;
   background: var(--paper);
-  box-shadow: 0 0 0 1px var(--glass-shade), 0 12px 32px -14px rgba(0,0,0,.35);
+  border-top: 1px solid var(--ink-15);
 }
 .frame-body > .app { flex: 1; min-height: 0; height: auto; }
-.frame[data-max="true"] .frame-body { border-radius: 0; box-shadow: 0 -1px 0 var(--glass-shade); }
 
 /* printing: no window frame, and the song runs over as many pages as it needs */
 @media print {
   .titlebar { display: none; }
   html.desktop body { overflow: visible; }
-  .frame, .frame-body { display: block; height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  .frame, .frame-body { display: block; height: auto; padding: 0; border: 0; background: none; overflow: visible; }
 }

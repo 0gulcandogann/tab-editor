@@ -22,7 +22,7 @@
         "shadow": true,
         "windowEffects": {
           "effects": [
-            "mica"
+            "acrylic"
           ]
         }
       }

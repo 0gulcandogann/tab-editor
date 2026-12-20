@@ -16,7 +16,7 @@ const LOAD_TIMEOUT_MS = 2000
 
 const root = document.getElementById('app')
 if (root) {
-  // in the desktop app the glass window frame goes up first, while the last session loads
+  // in the desktop app the frosted window frame goes up first, while the last session loads
   const shell = isDesktop() ? startDesktop(root) : null
   const autosave = idbAutosave()
   // never leave the page blank if IndexedDB hangs

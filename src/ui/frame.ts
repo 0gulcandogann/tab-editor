@@ -1,6 +1,6 @@
 /**
- * The desktop window frame: a glass title bar with its own window buttons, and the app on a card
- * inside it. Only the desktop app loads this file (and its CSS); the browser build has no frame.
+ * The desktop window frame: a frosted, see-through title bar with flat window buttons, and the
+ * app below it. Only the desktop app loads this file (and its CSS); the browser build has no frame.
  */
 import './frame.css'
 
@@ -12,7 +12,7 @@ export interface WindowControls {
   close(): void
   isMaximized(): Promise<boolean>
   onResized(fn: () => void): void
-  /** the window backdrop (Mica) follows the app's theme */
+  /** the window backdrop (Acrylic) follows the app's theme */
   setTheme(theme: 'light' | 'dark'): void
 }
 

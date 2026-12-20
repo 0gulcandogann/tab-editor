@@ -99,7 +99,7 @@ export async function desktopHooks(): Promise<DesktopHooks> {
   }
 }
 
-/** The real window's buttons and backdrop, for the glass frame. */
+/** The real window's buttons and backdrop, for the window frame. */
 export async function windowControls(): Promise<WindowControls> {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   const win = getCurrentWindow()
