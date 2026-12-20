@@ -1,37 +1,142 @@
-# tab.editor
+<p align="center">
+  <img src="docs/images/icon.png" width="88" alt="tab.editor icon">
+</p>
 
-An open-source, plain music tab editor for writing down riffs quickly and cleanly — for example the ones you see in short videos online. It is for writing and editing, not listening: standard notation is drawn above the tab (like Guitar Pro), entry is keyboard-first, and the engine (model, layout, rendering) is built from scratch. The core stays small; everything else — a YouTube panel, AI "tab from screenshot", file formats — is meant to arrive as plugins anyone can write.
+<h1 align="center">tab.editor</h1>
 
-Status: the editor works end to end: tab with standard notation, sections, selection and copy/paste, `.tabe` files with autosave, SVG/PNG/print export, a plugin API with a `Ctrl+K` command palette, and a desktop app for Windows. See `docs/superpowers/specs/` for the design and [docs/plugins.md](docs/plugins.md) to write a plugin.
+<p align="center">
+  A guitar tab editor with standard notation, built for getting a riff down quickly.
+</p>
 
-## Development
+<p align="center">
+  <a href="https://github.com/0gulcandogann/tab-editor/releases/latest"><b>Download</b></a>
+  &nbsp;·&nbsp;
+  <a href="#keyboard">Keyboard</a>
+  &nbsp;·&nbsp;
+  <a href="#build-from-source">Build from source</a>
+  &nbsp;·&nbsp;
+  <a href="docs/plugins.md">Plugins</a>
+</p>
+
+<p align="center">
+  <img src="docs/images/screenshot-light.png" alt="tab.editor with a song in Drop D: sections on the left, notation and tab in the middle">
+</p>
+
+You type fret numbers, move with the arrow keys, and the standard notation above the tab follows along. There is no playback: tab.editor is for writing and editing tab, the way a text editor is for writing text.
+
+It runs on Windows, macOS and Linux, and in the browser.
+
+## Features
+
+- **Notation and tab together.** Note heads, stems, beams, rests, ties, triplets and accidentals are drawn from what you type, in any time signature (4/4, 6/8, 7/8, 9/8…) and key.
+- **Techniques.** Palm mute, hammer-on and pull-off, slides, bends, vibrato, dead notes and ties.
+- **Tunings.** Standard E, Drop D, D Standard, Drop C and C Standard. The tab keeps your fret numbers when you change tuning; the notation is redrawn.
+- **Sections.** Split a song into Intro, Verse, Riff and so on. A section can be placed more than once and the copies stay linked: fix a note in one and it changes in all of them. Repeats such as ×2 are drawn with repeat signs instead of being written out.
+- **Selection.** Select bars, then copy, cut, paste or delete them, or turn them into a section of their own.
+- **Undo and redo** for every change.
+- **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
+- **Export** to SVG, PNG, plain-text tab, or print and PDF.
+- **Light and dark themes.**
+- **Plugins.** A small JavaScript API for commands, panels, file importers and exporters. The plain-text tab export is itself a plugin.
+
+<p align="center">
+  <img src="docs/images/screenshot-dark.png" alt="The same song in the dark theme">
+</p>
+
+## Download
+
+| System | File |
+|---|---|
+| Windows 10 and 11 | `tab.editor_<version>_x64-setup.exe` |
+| macOS 10.15 or later (Apple Silicon and Intel) | `tab.editor_<version>_universal.dmg` |
+| Linux | `tab.editor_<version>_amd64.deb` or `.AppImage` |
+
+Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest). The apps are not code-signed yet, so the first launch needs one extra step:
+
+- **Windows:** if SmartScreen warns about an unknown publisher, choose *More info*, then *Run anyway*.
+- **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
+- **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
+
+## Keyboard
+
+The cursor sits on one string of one beat. Everything can be done from the keyboard.
+
+| Key | Action |
+|---|---|
+| `0`–`9` | Write a fret on the current string. Two digits typed quickly make one fret, e.g. `1` `2` for 12. |
+| `↑` `↓` | Move between strings |
+| `←` `→` | Move between beats. `→` at the end of the song adds a beat or a bar. |
+| `Ctrl` + `←` `→` | Jump a bar |
+| `-` `=` | Longer or shorter note |
+| `.` | Dotted note |
+| `T` | Triplet |
+| `Enter` | Insert a beat after the cursor |
+| `Delete` | Clear the note on the current string |
+| `Backspace` | Delete the beat |
+| `R` | Turn the beat into a rest |
+| `P` | Palm mute |
+| `H` | Hammer-on or pull-off |
+| `S` | Slide |
+| `B` | Bend |
+| `V` | Vibrato |
+| `X` | Dead note |
+| `L` | Tie to the previous note |
+| `Ctrl` + `Enter` | Add a bar after this one |
+| `Ctrl` + `Backspace` | Delete the bar |
+| `Shift` + `←` `→` | Select bars |
+| `Ctrl` + `A` | Select everything |
+| `Ctrl` + `C` `X` `V` | Copy, cut, paste bars |
+| `Ctrl` + `G` | Make the selected bars a new section |
+| `Ctrl` + `Z`, `Ctrl` + `Y` | Undo, redo |
+| `Ctrl` + `S`, `Ctrl` + `Shift` + `S` | Save, save as |
+| `Ctrl` + `O` | Open |
+| `Ctrl` + `K` | Command palette |
+
+On macOS, use `Cmd` where the table says `Ctrl`.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) 22 or later.
 
 ```bash
+git clone https://github.com/0gulcandogann/tab-editor.git
+cd tab-editor
 npm install
-npm run dev        # start the app
-npm test           # run tests
-npm run typecheck  # type-check
-npm run build      # production build
+npm run dev        # open the editor in the browser
+npm test           # run the tests
+npm run build      # production build of the web app
 ```
 
-## Desktop app (Windows, macOS, Linux)
-
-The same app, packaged with [Tauri](https://tauri.app): its own window, native Open/Save dialogs, `.tabe` files open on double-click, and it works offline. On Windows the title bar is see-through (Acrylic); on macOS the system's window buttons sit in the app's title bar; on Linux the system's window frame is used.
-
-**Download:** installers for all three systems are attached to the [Releases](../../releases) page — `.exe` (Windows), `.dmg` (macOS, Apple Silicon and Intel), `.deb` and `.AppImage` (Linux). They are built by GitHub Actions (`.github/workflows/desktop.yml`) when a version tag such as `v0.2.0` is pushed.
-
-The apps are not code-signed yet:
-- **Windows:** SmartScreen may warn about an unknown publisher: *More info → Run anyway*.
-- **macOS:** if macOS says the app is damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
-- **Linux:** make the AppImage executable (`chmod +x tab.editor_*.AppImage`) or install the `.deb`.
-
-**Build it yourself** — needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (Visual Studio C++ Build Tools on Windows, Xcode Command Line Tools on macOS, WebKitGTK on Linux):
+The desktop app is built with [Tauri](https://tauri.app). It also needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system: the Visual Studio C++ Build Tools on Windows, the Xcode Command Line Tools on macOS, WebKitGTK on Linux.
 
 ```bash
-npm run desktop:dev    # run the desktop app against the dev server
+npm run desktop:dev    # run the desktop app
 npm run desktop:build  # build the installer into src-tauri/target/release/bundle/
 ```
 
+Installers for all three systems are built by GitHub Actions when a version tag such as `v0.2.0` is pushed.
+
+## How it is put together
+
+The editor is written from scratch in TypeScript, with no notation or rendering library.
+
+| Folder | What is in it |
+|---|---|
+| `src/core` | The song model, the edits that change it, undo and redo, the `.tabe` format |
+| `src/editor` | Cursor, selection and keyboard handling |
+| `src/notation` | Pitch spelling, accidentals, beaming and stems |
+| `src/render` | Bar layout and SVG drawing of tab and notation, export |
+| `src/ui` | The app shell, sidebar, menus, command palette, window frame |
+| `src/plugins` | The plugin API and the built-in plain-text tab plugin |
+| `src/io` | Files, autosave and the desktop file dialogs |
+| `src-tauri` | The desktop shell (Rust) |
+
+To write a plugin, see [docs/plugins.md](docs/plugins.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Please run `npm test` before opening a pull request.
+
 ## License
 
-MIT
+[MIT](LICENSE)
