@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import type { Beat, Note, Score } from '../../src/plugins/api'
+import { toTextTab } from '../../src/plugins/textTab/textTab'
+import { textTabPlugin } from '../../src/plugins/textTab'
+import { createPluginHost } from '../../src/plugins/host'
+import { createStore } from '../../src/core/store'
+
+let n = 0
+const beat = (notes: Note[], extra: Partial<Beat> = {}): Beat =>
+  ({ id: `b${n++}`, rest: notes.length === 0, duration: { value: 4, dots: 0 }, notes, ...extra })
+const rest = () => beat([])
+function song(bars: Beat[][], opts: Partial<Score> = {}): Score {
+  const measures = bars.map((beats, i) => ({ id: `M${i}`, voices: [{ beats }] }))
+  return {
+    formatVersion: 1, meta: { title: '', artist: '' }, tuning: [64, 59, 55, 50, 45, 40], capo: 0, keySignature: 0,
+    sections: [{ id: 'S', name: 'Riff 1', measureIds: measures.map(m => m.id) }],
+    measures, songOrder: [{ id: 'P', sectionId: 'S', repeat: 1 }], ...opts,
+  }
+}
+const tabLines = (text: string) => text.split('\n').filter(l => /^[A-Ga-g]#? ?\|/.test(l))
+
+test('a two-bar riff in standard tuning matches the expected text exactly', () => {
+  const s = song([
+    [beat([{ string: 5, fret: 0 }]), beat([{ string: 5, fret: 3 }]), beat([{ string: 5, fret: 5 }]), rest()],
+    [beat([{ string: 4, fret: 2 }]), beat([{ string: 4, fret: 5 }])],
+  ])
+  expect(toTextTab(s)).toBe([
+    'Tuning: E A D G B E',
+    '',
+    '[Riff 1]',
+    'e|---------|-----|',
+    'B|---------|-----|',
+    'G|---------|-----|',
+    'D|---------|-----|',
+    'A|---------|-2-5-|',
+    'E|-0-3-5---|-----|',
+    '',
+  ].join('\n'))
+})
+
+test('two-digit frets and techniques keep the strings aligned', () => {
+  const s = song([[
+    beat([{ string: 0, fret: 12, hammerPull: true }, { string: 1, fret: 3 }]),
+    beat([{ string: 0, fret: 7, bend: { semitones: 2 } }, { string: 2, fret: 5, tieFromPrev: true }]),
+    beat([{ string: 3, fret: 0, dead: true }, { string: 4, fret: 9, vibrato: true, slide: 'to-next' }]),
+  ]])
+  const lines = tabLines(toTextTab(s))
+  expect(lines).toHaveLength(6)
+  expect(new Set(lines.map(l => l.length)).size).toBe(1)
+  expect(lines[0]).toBe('e|-12h-7b------|')
+  expect(lines[1]).toBe('B|-3-----------|')
+  expect(lines[2]).toBe('G|-----(5)-----|')
+  expect(lines[3]).toBe('D|---------x---|')
+  expect(lines[4]).toBe('A|---------9/~-|')
+})
+
+test('linked sections print at each placement and repeats show x3', () => {
+  const s = song([[beat([{ string: 5, fret: 0 }])]])
+  s.songOrder.push({ id: 'P2', sectionId: 'S', repeat: 3 })
+  const text = toTextTab(s)
+  expect(text.match(/^\[Riff 1\]$/gm)).toHaveLength(1)
+  expect(text.match(/^\[Riff 1\] x3$/gm)).toHaveLength(1)
+  expect(tabLines(text)).toHaveLength(12)
+})
+
+test('palm mute line sits above the muted beats', () => {
+  const s = song([[beat([{ string: 5, fret: 0 }], { palmMute: true }), beat([{ string: 5, fret: 0 }], { palmMute: true }), beat([{ string: 5, fret: 3 }])]])
+  const lines = toTextTab(s).split('\n')
+  const e = lines.indexOf('e|-------|')
+  expect(lines[e - 1]).toBe('  PM--')
+})
+
+test('7-string tuning prints seven lines; capo and title in the header', () => {
+  const s = song([[beat([{ string: 6, fret: 0 }])]], {
+    tuning: [64, 59, 55, 50, 45, 40, 35], capo: 2, meta: { title: 'Song', artist: 'Band' },
+  })
+  const text = toTextTab(s)
+  expect(text.startsWith('Song — Band\nTuning: B E A D G B E\nCapo: 2\n\n')).toBe(true)
+  const lines = tabLines(text)
+  expect(lines.map(l => l[0])).toEqual(['e', 'B', 'G', 'D', 'A', 'E', 'B'])
+  expect(lines[6]).toBe('B|-0-|')
+})
+
+test('sharp string names are padded so the bars line up', () => {
+  const s = song([[beat([{ string: 2, fret: 1 }])]], { tuning: [60, 55, 51, 46, 41, 36] })
+  const lines = tabLines(toTextTab(s))
+  expect(lines.map(l => l.slice(0, 3))).toEqual(['c |', 'G |', 'D#|', 'A#|', 'F |', 'C |'])
+  expect(new Set(lines.map(l => l.length)).size).toBe(1)
+})
+
+test('long songs wrap at a barline within the width', () => {
+  const s = song(Array.from({ length: 20 }, (_, i) => [beat([{ string: 5, fret: i }])]))
+  const text = toTextTab(s, { width: 40 })
+  const lines = tabLines(text)
+  expect(lines.length).toBeGreaterThan(6)
+  expect(lines.length % 6).toBe(0)
+  for (const l of lines) { expect(l.length).toBeLessThanOrEqual(40); expect(l.endsWith('|')).toBe(true) }
+  expect(text).toContain('-19-|')
+})
+
+test('the plugin registers the exporter, command and panel', async () => {
+  const store = createStore(song([[beat([{ string: 5, fret: 3 }])]]))
+  const notes: string[] = []
+  const reports: unknown[] = []
+  const host = createPluginHost({ store, getSelection: () => null, report: (_, e) => reports.push(e), notify: m => notes.push(m) })
+  await host.activate([textTabPlugin])
+  expect(reports).toEqual([])
+  expect(host.exporters().map(x => [x.id, x.extension, x.mime])).toEqual([['text-tab.txt', '.txt', 'text/plain']])
+  expect(await (await host.runExporter('text-tab.txt'))!.text()).toBe(toTextTab(store.get()))
+  // copy
+  const writeText = vi.fn(async () => {})
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  await host.runCommand('text-tab.copy')
+  expect(writeText).toHaveBeenCalledWith(toTextTab(store.get()))
+  expect(notes).toEqual(['Copied as text tab'])
+  // live panel
+  const el = document.createElement('div')
+  const cleanup = host.panels().find(p => p.id === 'text-tab.preview')!.mount(el)
+  expect(el.querySelector('pre')!.textContent).toContain('E|-3-|')
+  store.apply([{ type: 'setNote', measureId: 'M0', beat: 0, string: 5, fret: 7 }])
+  host.emit('scoreChanged')
+  expect(el.querySelector('pre')!.textContent).toContain('E|-7-|')
+  expect(typeof cleanup).toBe('function')
+})

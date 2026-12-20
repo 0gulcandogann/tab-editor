@@ -53,6 +53,7 @@ button.chip { cursor: pointer; } button:disabled { cursor: default; opacity: .55
 .plug.panel h4 button { all: unset; cursor: pointer; display: block; width: 100%; font: 500 12px var(--mono); color: var(--ink-70); }
 .plug.panel h4 button:hover { color: var(--ink); }
 .plug.panel .panel-body { margin-top: 8px; font-size: 12px; }
+.plug.panel pre.text-tab { margin: 0; font: 11px/1.35 var(--mono); color: var(--ink); overflow-x: auto; white-space: pre; }
 
 /* Ctrl+K command palette */
 .palette { position: fixed; top: 12vh; left: 50%; transform: translateX(-50%); z-index: 30; width: min(520px, 92vw); border: 1px solid var(--ink-15); border-radius: 10px; background: var(--paper); box-shadow: 0 16px 48px rgb(0 0 0 / 0.25); overflow: hidden; }
