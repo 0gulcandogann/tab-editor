@@ -1,5 +1,5 @@
 import { applyEdit, type Edit } from '../../src/core/edits'
-import { FormatError, parseScore, serializeScore } from '../../src/core/format'
+import { FormatError, parseScore, validateScore, serializeScore } from '../../src/core/format'
 import { createScore, type Score } from '../../src/core/model'
 
 const apply = (s: Score, ...e: Edit[]) => e.reduce(applyEdit, s)
@@ -82,4 +82,13 @@ test.each([
 test('a beat with notes is never a rest', () => {
   const s = parseScore(broken(o => (o.measures[0].voices[0].beats[0].notes = [{ string: 0, fret: 1 }])))
   expect(s.measures[0]!.voices[0]!.beats[0]!.rest).toBe(false)
+})
+
+test('validateScore accepts a Score object and refuses the same things parseScore does', () => {
+  const s = createScore()
+  expect(validateScore(structuredClone(s))).toEqual(s)
+  const bad = structuredClone(s) as any
+  bad.sections.push({ id: 'S2', name: 'B', measureIds: [s.measures[0]!.id] })
+  expect(() => validateScore(bad)).toThrow(FormatError)
+  expect(() => validateScore('not an object')).toThrow(FormatError)
 })

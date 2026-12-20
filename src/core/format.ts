@@ -89,6 +89,11 @@ function measure(v: unknown, i: number, strings: number): Measure {
 export function parseScore(text: string): Score {
   let raw: unknown
   try { raw = JSON.parse(text) } catch { fail('the file is not valid JSON') }
+  return validateScore(raw)
+}
+
+/** Checks a song object (from a file, an importer or a plugin) and returns a fresh, valid copy. */
+export function validateScore(raw: unknown): Score {
   const o = obj(raw, 'the file')
   if (typeof o.formatVersion === 'number' && o.formatVersion > FORMAT_VERSION) fail('the file was made by a newer version of tab.editor')
   if (o.formatVersion !== FORMAT_VERSION) fail('the file is not a tab.editor song (no formatVersion 1)')

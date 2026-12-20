@@ -28,6 +28,8 @@ export type Edit =
   | { type: 'insertMeasures'; sectionId: string; at: number; pasteId: string; measures: Measure[] }
   | { type: 'clearMeasure'; measureId: string }
   | { type: 'splitSection'; sectionId: string; from: number; to: number; newSectionId: string; restSectionId: string; name: string }
+  /** removes measures [from, from+count) of the section and puts copies of `measures` there (ids `${pasteId}.${i}`) */
+  | { type: 'replaceMeasures'; sectionId: string; from: number; count: number; pasteId: string; measures: Measure[] }
 
 export const MAX_FRET = 24
 
@@ -296,6 +298,35 @@ export function applyEdit(score: Score, edit: Edit): Score {
       if (sectionMeter && copies[0] && !copies[0].timeSignature) copies[0].timeSignature = sectionMeter
       s.measures.push(...copies)
       sec.measureIds.splice(at, 0, ...copies.map(m => m.id))
+      break
+    }
+    case 'replaceMeasures': {
+      const sec = sectionOf(s, edit.sectionId)
+      const n = sec.measureIds.length
+      const { from, count } = edit
+      if (!Number.isInteger(from) || !Number.isInteger(count) || from < 0 || count < 0 || from + count > n)
+        throw new RangeError(`bad range ${from}+${count}`)
+      if (n - count + edit.measures.length === 0) throw new RangeError('a section needs at least one measure')
+      const sectionMeter = from === 0 ? sectionMeterAt(s, sec, 0) : null
+      // the bars after the range keep the meter they play in
+      const nextId = sec.measureIds[from + count]
+      if (nextId) {
+        const next = measureOf(s, nextId)
+        if (!next.timeSignature) next.timeSignature = sectionMeterAt(s, sec, from + count)
+      }
+      const removed = new Set(sec.measureIds.slice(from, from + count))
+      const copies = edit.measures.map((src, i) => {
+        const id = `${edit.pasteId}.${i}`
+        if (!removed.has(id)) assertNewIds(s, { measure: id })
+        const m = structuredClone(src)
+        m.id = id
+        m.voices.forEach(v => v.beats.forEach((b, j) => (b.id = `${id}.${j}`)))
+        return m
+      })
+      if (sectionMeter && copies[0] && !copies[0].timeSignature) copies[0].timeSignature = sectionMeter
+      s.measures = s.measures.filter(m => !removed.has(m.id))
+      s.measures.push(...copies)
+      sec.measureIds.splice(from, count, ...copies.map(m => m.id))
       break
     }
     case 'clearMeasure': {
