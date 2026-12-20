@@ -14,7 +14,8 @@
           "effects": [
             "acrylic"
           ]
-        }
+        },
+        "dragDropEnabled": false
       }
     ]
   },

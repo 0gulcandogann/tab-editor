@@ -85,19 +85,29 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   }
 
   const read = async () => {
-    const status = await ai.status()
-    label = status.label
-    if (!status.ready) { say(status.problem ?? 'The AI is not set up.', true); return }
-    running = new AbortController()
-    const started = Date.now()
+    if (running) return // a second click while a read is starting or running
+    const ctl = new AbortController()
+    running = ctl
     offer = null
     say('')
+    const started = Date.now()
     timer = setInterval(() => {
       const t = el.querySelector('[data-role="elapsed"]')
       if (t) t.textContent = `Reading… ${Math.round((Date.now() - started) / 1000)} s`
     }, 1000)
+    const cancelled = new Promise<never>((_, reject) => {
+      ctl.signal.addEventListener('abort', () => reject(new Error('Cancelled.')), { once: true })
+    })
+    cancelled.catch(() => {})
     try {
-      const raw = await ai.run({ prompt: buildPrompt(shots.length), images: shots.map(s => s.png), schema: TAB_SCHEMA }, { signal: running.signal })
+      const status = await Promise.race([ai.status(), cancelled])
+      label = status.label
+      if (!status.ready) throw new Error(status.problem ?? 'The AI is not set up.')
+      const run = ai.run({ prompt: buildPrompt(shots.length), images: shots.map(s => s.png), schema: TAB_SCHEMA }, { signal: ctl.signal })
+      run.catch(() => {})
+      // the service may still answer after Cancel; that answer is dropped
+      const raw = await Promise.race([run, cancelled])
+      if (ctl.signal.aborted) throw new Error('Cancelled.')
       const answer = parseAnswer(raw)
       const score = ctx.score.get()
       const { measures, tuning, warnings } = answerToMeasures(answer, score)
@@ -111,14 +121,14 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
       if (tuning && !sameTuning(tuning, score.tuning)) {
         offer = { tuning, name: tuningName(tuning) ?? (answer.tuning ?? []).join(' ') }
       }
-      running = null
-      say([done.join(' · '), ...warnings].join('. '))
+      note = [done.join(' · '), ...warnings].join('. ')
+      problem = false
     } catch (e) {
-      running = null
-      say(e instanceof AnswerError ? e.message : message(e), true)
+      note = e instanceof AnswerError ? e.message : message(e)
+      problem = true
     } finally {
-      running = null
       clearInterval(timer)
+      if (running === ctl) running = null
       render()
     }
   }
@@ -127,7 +137,8 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')
     const action = btn?.dataset.action
     if (action === 'read') void read()
-    else if (action === 'cancel') running?.abort()
+    // the second click of a double-click on Read tab would land on Cancel: it is not a cancel
+    else if (action === 'cancel' && (e as MouseEvent).detail < 2) running?.abort()
     else if (action === 'settings') ai.openSettings()
     else if (action === 'pick') el.querySelector<HTMLInputElement>('[data-role="file"]')?.click()
     else if (action === 'remove') {
@@ -147,8 +158,9 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
     e.preventDefault()
     void add(imagesIn(e.dataTransfer))
   }, { signal: life.signal })
-  // a pasted screenshot is taken only while the panel is open, and only when it holds an image
-  document.addEventListener('paste', e => {
+  // a pasted screenshot is taken only while the panel is open, and only when it holds an image;
+  // capture on window runs before the editor's own paste (bars), which then leaves it alone
+  window.addEventListener('paste', e => {
     if (el.hidden || running) return
     const t = e.target as Element | null
     if (t?.closest?.('input, textarea, [contenteditable="true"]')) return
@@ -156,7 +168,7 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
     if (!files.length) return
     e.preventDefault()
     void add(files)
-  }, { signal: life.signal })
+  }, { signal: life.signal, capture: true })
 
   render()
   void ai.status().then(s => { label = s.label; if (!running) render() }, () => {})

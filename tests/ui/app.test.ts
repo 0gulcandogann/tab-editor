@@ -195,7 +195,15 @@ test('toolbar button does the same as its key', () => {
   expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.duration.value).toBe(8)
 })
 
-const ctrlKey = (k: string) => press(k, { ctrlKey: true })
+/** Ctrl+key; for V it acts like a browser: the keydown, then (unless cancelled) a paste event. */
+function ctrlKey(k: string) {
+  const down = new KeyboardEvent('keydown', { key: k, ctrlKey: true, bubbles: true, cancelable: true })
+  document.dispatchEvent(down)
+  if (k === 'v' && !down.defaultPrevented) {
+    ;(document.activeElement ?? document.body).dispatchEvent(new Event('paste', { bubbles: true, cancelable: true }))
+  }
+  return down
+}
 const barCount = (root: HTMLElement) => root.querySelectorAll('svg.tab .t-bar').length
 function typeBars(n: number) {
   // n bars with fret i+1 on the first beat
@@ -269,4 +277,33 @@ test('undo/redo and a sidebar jump clear the selection', () => {
   ctrlKey('a')
   ;(root.querySelector('.sec .sec-name') as HTMLElement).click()
   expect(pos()).not.toContain('selected')
+})
+
+test('Ctrl+V is not cancelled on keydown, so a paste the page did not take still pastes bars', () => {
+  const { root } = mount()
+  typeBars(2)
+  ctrlKey('ArrowLeft')
+  press('ArrowRight', { shiftKey: true })
+  ctrlKey('c')
+  ctrlKey('ArrowRight')
+  const down = ctrlKey('v')
+  expect(down.defaultPrevented).toBe(false)
+  expect(firstFrets(root)).toEqual(['1', '2', '1', '2'])
+})
+
+test('a paste that something else already took (an image for a panel) does not paste bars', () => {
+  const { root } = mount()
+  typeBars(2)
+  ctrlKey('ArrowLeft')
+  press('ArrowRight', { shiftKey: true })
+  ctrlKey('c')
+  ctrlKey('ArrowRight')
+  const take = (e: Event) => e.preventDefault()
+  window.addEventListener('paste', take, { capture: true })
+  try {
+    ctrlKey('v')
+  } finally {
+    window.removeEventListener('paste', take, { capture: true })
+  }
+  expect(firstFrets(root)).toEqual(['1', '2'])
 })

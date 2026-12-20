@@ -68,6 +68,7 @@ fn initial_file(pending: tauri::State<PendingOpen>) -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    ai::adopt_login_shell_path();
     let app = tauri::Builder::default()
         .manage(PendingOpen::default())
         .manage(ai::AiState::default())

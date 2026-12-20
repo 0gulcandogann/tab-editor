@@ -415,7 +415,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       const k = e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); pending = null; store.undo(); return }
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); pending = null; store.redo(); return }
-      if (k === 'c' || k === 'x' || k === 'v') { e.preventDefault(); pending = null; clipboardKey(k); return }
+      if (k === 'c' || k === 'x') { e.preventDefault(); pending = null; clipboardKey(k); return }
+      // Ctrl+V is left to the browser: its paste event (below) pastes bars, unless a panel took it for an image
+      if (k === 'v') return
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
       if (k === 'k') { e.preventDefault(); pending = null; palette.open(); return }
@@ -426,6 +428,15 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     }
     const handled = runKey({ key: e.key, ctrl, shift: e.shiftKey, alt: e.altKey, time: performance.now() })
     if (handled) e.preventDefault()
+  }, { signal })
+
+  document.addEventListener('paste', e => {
+    if (e.defaultPrevented) return
+    const target = e.target
+    if (target instanceof Element && target.closest('select, input, textarea, [contenteditable="true"]')) return
+    e.preventDefault()
+    pending = null
+    clipboardKey('v')
   }, { signal })
 
   root.addEventListener('click', e => {

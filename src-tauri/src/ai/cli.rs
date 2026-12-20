@@ -10,7 +10,8 @@ pub fn claude_args(schema_json: &str, model: Option<&str>) -> Vec<String> {
     let mut a: Vec<String> = [
         "-p", "--output-format", "json", "--json-schema", schema_json,
         "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
-        "--max-turns", "4", "--no-session-persistence", "--strict-mcp-config",
+        // a read per image, then the answer: room for four frames
+        "--max-turns", "8", "--no-session-persistence", "--strict-mcp-config",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -26,6 +27,8 @@ pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<St
     let s = |p: &Path| p.to_string_lossy().into_owned();
     let mut a = vec![
         "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
+        // the user's own Codex config (MCP servers, extra tools) stays out of this run; the sign-in is kept
+        "--ignore-user-config".into(),
         "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
     ];
     for img in images {
@@ -34,16 +37,19 @@ pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<St
     if let Some(m) = model {
         a.extend(["-m".to_string(), m.to_string()]);
     }
-    a.push("-".into()); // the prompt comes on stdin
+    // no prompt argument: Codex reads it from stdin
     a
 }
+
+/// Claude Code printed nothing that could be read as its JSON result.
+pub const CLAUDE_UNREADABLE: &str = "Claude Code sent output that could not be read.";
 
 /// The answer from `claude -p --output-format json`, or a message for the user.
 pub fn parse_claude_output(stdout: &str) -> Result<Value, String> {
     let whole = serde_json::from_str::<Value>(stdout.trim()).ok();
     let out = whole
         .or_else(|| stdout.lines().rev().find_map(|l| serde_json::from_str::<Value>(l.trim()).ok().filter(Value::is_object)))
-        .ok_or_else(|| "Claude Code sent output that could not be read.".to_string())?;
+        .ok_or_else(|| CLAUDE_UNREADABLE.to_string())?;
     let result = out["result"].as_str().unwrap_or("").trim();
     if out["is_error"] == true {
         return Err(if result.is_empty() { "Claude Code reported an error.".into() } else { format!("Claude Code: {result}") });
@@ -73,7 +79,7 @@ mod tests {
         assert_eq!(a, [
             "-p", "--output-format", "json", "--json-schema", r#"{"type":"object"}"#,
             "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
-            "--max-turns", "4", "--no-session-persistence", "--strict-mcp-config",
+            "--max-turns", "8", "--no-session-persistence", "--strict-mcp-config",
         ]);
         let joined = a.join(" ");
         assert!(!joined.contains("dangerously") && !joined.contains("bypassPermissions") && !joined.contains("Bash"));
@@ -88,10 +94,13 @@ mod tests {
         let s = |p: &Path| p.to_string_lossy().into_owned();
         assert_eq!(a, vec![
             "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
+            "--ignore-user-config".into(),
             "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
             "-i".into(), s(&tmp.join("image-1.png")), "-i".into(), s(&tmp.join("image-2.png")),
-            "-m".into(), "gpt-x".into(), "-".into(),
+            "-m".into(), "gpt-x".into(),
         ]);
+        // no trailing "-": a greedy -i could take it as an image; Codex reads stdin when no prompt is given
+        assert_ne!(a.last().map(String::as_str), Some("-"));
         assert!(!a.join(" ").contains("danger") && !a.join(" ").contains("yolo"));
     }
 

@@ -30,6 +30,9 @@ pub fn command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    // its own process group, so a kill reaches what it starts (an npm wrapper starts the real tool)
+    #[cfg(unix)]
+    cmd.process_group(0);
     cmd
 }
 
@@ -39,6 +42,15 @@ async fn kill_tree(child: &mut tokio::process::Child) {
         // a .cmd shim starts node, which starts the tool: end the whole tree
         let _ = command(Path::new("taskkill"))
             .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .await;
+    }
+    #[cfg(unix)]
+    if let Some(pid) = child.id() {
+        let _ = Command::new("kill")
+            .args(["-KILL", &format!("-{pid}")])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()

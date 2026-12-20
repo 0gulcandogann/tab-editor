@@ -70,3 +70,11 @@ test('a run that fails rejects with the message from the service', async () => {
   const { invoke } = fakeInvoke(status(), async () => { throw 'Claude Code: Not logged in' })
   await expect(desktopAi(invoke, memory(), () => {}).run({ prompt: 'x', images: [], schema: {} })).rejects.toThrow('Claude Code: Not logged in')
 })
+
+test('a model set for API keys is not sent to the subscription tools', async () => {
+  const store = memory()
+  saveAiSettings(store, { provider: 'openai', mode: 'cli', model: 'gpt-api-only' })
+  const { invoke, calls } = fakeInvoke(status())
+  await desktopAi(invoke, store, () => {}).run({ prompt: 'x', images: [], schema: {} })
+  expect((calls.find(c => c.cmd === 'ai_run')!.args!.args as { config: { model: unknown } }).config.model).toBeNull()
+})

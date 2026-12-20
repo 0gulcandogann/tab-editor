@@ -75,6 +75,8 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** The model is for API keys only: the subscription tools use their own. */
+const sendable = (s: AiSettings): AiSettings => (s.mode === 'api' ? s : { ...s, model: null })
 
 /** `ctx.ai` in the desktop app. */
 export function desktopAi(invoke: Invoke, storage: Pick<Storage, 'getItem'>, openSettings: () => void): AiAccess {
@@ -91,7 +93,7 @@ export function desktopAi(invoke: Invoke, storage: Pick<Storage, 'getItem'>, ope
         return await invoke<unknown>('ai_run', {
           args: {
             id,
-            config: loadAiSettings(storage),
+            config: sendable(loadAiSettings(storage)),
             prompt: req.prompt,
             images: req.images.map(i => toBase64(i.data)),
             schema: req.schema,

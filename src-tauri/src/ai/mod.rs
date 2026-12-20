@@ -6,7 +6,7 @@ pub mod cli;
 pub mod keys;
 pub mod run;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -59,11 +59,64 @@ pub struct AiStatusOut {
 #[derive(Default)]
 pub struct AiState {
     running: Mutex<HashMap<String, Arc<Notify>>>,
+    /// Cancels that came before their run was registered
+    cancelled_early: Mutex<HashSet<String>>,
+}
+
+/// Where the tools are often installed, for apps that start with a short PATH (macOS from Finder).
+fn known_folders() -> Vec<PathBuf> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(h) = &home {
+        for d in [".local/bin", ".claude/local", ".npm-global/bin", ".bun/bin", ".volta/bin"] {
+            dirs.push(h.join(d));
+        }
+    }
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+    } else {
+        dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    }
+    dirs
+}
+
+/// The tool on PATH, or else in one of `extra`.
+fn find_with(tool: &str, extra: &[PathBuf]) -> Option<PathBuf> {
+    if let Ok(p) = which::which(tool) {
+        return Some(p);
+    }
+    let dirs = std::env::join_paths(extra.iter().filter(|d| d.is_dir())).ok()?;
+    let cwd = std::env::current_dir().ok()?;
+    which::which_in(tool, Some(dirs), cwd).ok()
 }
 
 fn find(tool: &str) -> Option<PathBuf> {
-    which::which(tool).ok()
+    find_with(tool, &known_folders())
 }
+
+/// On macOS and Linux an app started from the desktop may not have the PATH a terminal has, where
+/// the tools and `node` live. Take it from the user's login shell, once, at start-up.
+#[cfg(unix)]
+pub fn adopt_login_shell_path() {
+    use std::sync::mpsc;
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let out = std::process::Command::new(shell).args(["-ilc", "printf %s \"$PATH\""]).output();
+        let _ = tx.send(out);
+    });
+    if let Ok(Ok(out)) = rx.recv_timeout(Duration::from_secs(3)) {
+        let path = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() && !path.is_empty() {
+            std::env::set_var("PATH", path);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub fn adopt_login_shell_path() {}
 
 async fn version(program: &Path) -> Option<String> {
     let out = run_with_timeout(program, &["--version".into()], None, "", PROBE_TIMEOUT, Arc::new(Notify::new())).await.ok()?;
@@ -112,6 +165,17 @@ fn last_lines(text: &str) -> String {
     lines[lines.len().saturating_sub(3)..].join(" ")
 }
 
+/// Removes the workspace, retrying while a killed tool still holds it (Windows keeps it busy briefly).
+async fn remove_workspace(dir: tempfile::TempDir) {
+    let path = dir.keep();
+    for _ in 0..15 {
+        if std::fs::remove_dir_all(&path).is_ok() || !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
 /// Writes the images (and the schema) into a fresh folder that is removed when the result is dropped.
 fn workspace(images: &[Vec<u8>], schema: &Value) -> Result<(tempfile::TempDir, Vec<PathBuf>), String> {
     let dir = tempfile::Builder::new().prefix("tab-editor-ai-").tempdir().map_err(|e| format!("Could not make a temporary folder: {e}"))?;
@@ -137,14 +201,16 @@ fn claude_prompt(prompt: &str, count: usize) -> String {
 pub async fn run_claude_cli(program: &Path, model: Option<&str>, prompt: &str, images: &[Vec<u8>], schema: &Value, cancel: Arc<Notify>) -> Result<Value, String> {
     let (dir, _) = workspace(images, schema)?;
     let args = cli::claude_args(&schema.to_string(), model);
-    let out = run_with_timeout(program, &args, Some(dir.path()), &claude_prompt(prompt, images.len()), RUN_TIMEOUT, cancel)
-        .await
-        .map_err(|e| run_error(e, CLAUDE_MISSING, "Claude Code"))?;
-    match cli::parse_claude_output(&out.stdout) {
-        Ok(v) => Ok(v),
-        Err(_) if out.status != 0 && !out.stderr.trim().is_empty() => Err(format!("Claude Code failed: {}", last_lines(&out.stderr))),
-        Err(e) => Err(e),
-    }
+    let result = match run_with_timeout(program, &args, Some(dir.path()), &claude_prompt(prompt, images.len()), RUN_TIMEOUT, cancel).await {
+        Err(e) => Err(run_error(e, CLAUDE_MISSING, "Claude Code")),
+        // Claude Code's own message (e.g. "Not logged in") wins; stderr only when stdout says nothing
+        Ok(out) => match cli::parse_claude_output(&out.stdout) {
+            Err(e) if e == cli::CLAUDE_UNREADABLE && !out.stderr.trim().is_empty() => Err(format!("Claude Code failed: {}", last_lines(&out.stderr))),
+            other => other,
+        },
+    };
+    remove_workspace(dir).await;
+    result
 }
 
 async fn run_codex_cli(program: &Path, model: Option<&str>, prompt: &str, images: &[Vec<u8>], schema: &Value, cancel: Arc<Notify>) -> Result<Value, String> {
@@ -153,14 +219,16 @@ async fn run_codex_cli(program: &Path, model: Option<&str>, prompt: &str, images
     }
     let (dir, paths) = workspace(images, schema)?;
     let args = cli::codex_args(dir.path(), &paths, model);
-    let out = run_with_timeout(program, &args, Some(dir.path()), prompt, RUN_TIMEOUT, cancel)
-        .await
-        .map_err(|e| run_error(e, CODEX_MISSING, "Codex"))?;
-    match std::fs::read_to_string(dir.path().join("answer.json")) {
-        Ok(text) => cli::parse_codex_answer(&text),
-        Err(_) if !out.stderr.trim().is_empty() => Err(format!("Codex failed: {}", last_lines(&out.stderr))),
-        Err(_) => Err("Codex gave no answer.".into()),
-    }
+    let result = match run_with_timeout(program, &args, Some(dir.path()), prompt, RUN_TIMEOUT, cancel).await {
+        Err(e) => Err(run_error(e, CODEX_MISSING, "Codex")),
+        Ok(out) => match std::fs::read_to_string(dir.path().join("answer.json")) {
+            Ok(text) => cli::parse_codex_answer(&text),
+            Err(_) if !out.stderr.trim().is_empty() => Err(format!("Codex failed: {}", last_lines(&out.stderr))),
+            Err(_) => Err("Codex gave no answer.".into()),
+        },
+    };
+    remove_workspace(dir).await;
+    result
 }
 
 async fn dispatch(args: &AiRunArgs, images: &[Vec<u8>], cancel: Arc<Notify>) -> Result<Value, String> {
@@ -195,16 +263,22 @@ async fn dispatch(args: &AiRunArgs, images: &[Vec<u8>], cancel: Arc<Notify>) -> 
 }
 
 pub async fn run_request(state: &AiState, args: AiRunArgs) -> Result<Value, String> {
-    let images = decode_images(&args.images)?;
     let cancel = Arc::new(Notify::new());
     {
+        // registered first, so a Cancel that comes while the images are decoded still reaches it
         let mut running = state.running.lock().map_err(|_| "The AI service is not available.".to_string())?;
         if !running.is_empty() {
             return Err("Another AI request is still running.".into());
         }
+        if state.cancelled_early.lock().map(|mut c| c.remove(&args.id)).unwrap_or(false) {
+            return Err("Cancelled.".into());
+        }
         running.insert(args.id.clone(), cancel.clone());
     }
-    let result = dispatch(&args, &images, cancel).await;
+    let result = match decode_images(&args.images) {
+        Ok(images) => dispatch(&args, &images, cancel).await,
+        Err(e) => Err(e),
+    };
     if let Ok(mut running) = state.running.lock() {
         running.remove(&args.id);
     }
@@ -212,8 +286,17 @@ pub async fn run_request(state: &AiState, args: AiRunArgs) -> Result<Value, Stri
 }
 
 pub fn cancel(state: &AiState, id: &str) {
-    if let Some(n) = state.running.lock().ok().and_then(|r| r.get(id).cloned()) {
-        n.notify_one();
+    let Ok(running) = state.running.lock() else { return };
+    match running.get(id) {
+        Some(n) => n.notify_one(),
+        None => {
+            if let Ok(mut early) = state.cancelled_early.lock() {
+                if early.len() > 32 {
+                    early.clear();
+                }
+                early.insert(id.to_string());
+            }
+        }
     }
 }
 
@@ -254,6 +337,91 @@ mod tests {
             }
             p
         }
+    }
+
+    /// A stand-in for `claude` that records where it ran and then waits, until it is killed.
+    fn slow_claude(dir: &Path) -> PathBuf {
+        if cfg!(windows) {
+            let p = dir.join("slow-claude.cmd");
+            std::fs::write(&p, format!("@echo off\r\necho %CD%> \"{}\"\r\nping -n 30 127.0.0.1 >nul\r\n", dir.join("ran-in.txt").display())).unwrap();
+            p
+        } else {
+            let p = dir.join("slow-claude.sh");
+            std::fs::write(&p, format!("#!/bin/sh\npwd > '{}'\nsleep 30\n", dir.join("ran-in.txt").display())).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            p
+        }
+    }
+
+    #[tokio::test]
+    async fn cancel_removes_the_temp_folder_too() {
+        let tools = tempfile::tempdir().unwrap();
+        let slow = slow_claude(tools.path());
+        let cancel = Arc::new(Notify::new());
+        let c = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            c.notify_one();
+        });
+        let e = run_claude_cli(&slow, None, "read", &[vec![1]], &serde_json::json!({}), cancel).await.unwrap_err();
+        assert_eq!(e, "Cancelled.");
+        let ran_in = PathBuf::from(std::fs::read_to_string(tools.path().join("ran-in.txt")).unwrap().trim());
+        assert!(ran_in.file_name().unwrap().to_string_lossy().starts_with("tab-editor-ai-"));
+        assert!(!ran_in.exists(), "the workspace is gone after Cancel");
+    }
+
+    #[tokio::test]
+    async fn a_cancel_that_arrives_before_the_run_starts_still_cancels_it() {
+        let state = AiState::default();
+        cancel(&state, "early");
+        let args = AiRunArgs {
+            id: "early".into(),
+            config: AiConfig { provider: "claude".into(), mode: "cli".into(), model: None },
+            prompt: "x".into(),
+            images: vec![],
+            schema: serde_json::json!({}),
+        };
+        assert_eq!(run_request(&state, args).await.unwrap_err(), "Cancelled.");
+    }
+
+    #[tokio::test]
+    async fn claude_codes_own_error_message_wins_over_stderr_noise() {
+        let tools = tempfile::tempdir().unwrap();
+        let p = if cfg!(windows) {
+            let p = tools.path().join("err-claude.cmd");
+            std::fs::write(&p, "@echo off\r\necho {\"type\":\"result\",\"is_error\":true,\"result\":\"Not logged in\"}\r\necho warning: something 1>&2\r\nexit /b 1\r\n").unwrap();
+            p
+        } else {
+            let p = tools.path().join("err-claude.sh");
+            std::fs::write(&p, "#!/bin/sh\necho '{\"type\":\"result\",\"is_error\":true,\"result\":\"Not logged in\"}'\necho 'warning: something' >&2\nexit 1\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            p
+        };
+        let e = run_claude_cli(&p, None, "x", &[], &serde_json::json!({}), Arc::new(Notify::new())).await.unwrap_err();
+        assert_eq!(e, "Claude Code: Not logged in");
+    }
+
+    #[test]
+    fn a_tool_outside_path_is_found_in_the_known_install_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = "tab-editor-fake-tool-xyz";
+        let file = if cfg!(windows) { dir.path().join(format!("{name}.cmd")) } else { dir.path().join(name) };
+        std::fs::write(&file, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert_eq!(find_with(name, &[dir.path().to_path_buf()]).map(|p| p.canonicalize().unwrap()), Some(file.canonicalize().unwrap()));
+        assert_eq!(find_with(name, &[]), None);
     }
 
     #[tokio::test]

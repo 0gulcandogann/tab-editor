@@ -182,10 +182,68 @@ test('without ctx.ai the panel says it needs the desktop app', async () => {
   expect(text(panel)).toContain('Reading tab from an image needs the desktop app.')
 })
 
-test('a text paste in the editor is not taken by the panel', async () => {
+test('a text paste is not taken by the panel: it goes on to the editor', async () => {
   const { panel } = await setup(fakeAi(async () => goodAnswer()).ai)
-  const e = paste(document, [], 'some text')
+  let seenByEditor = false
+  const probe = (e: Event) => { seenByEditor = !e.defaultPrevented }
+  document.addEventListener('paste', probe, { capture: true })
+  paste(document.body, [], 'some text')
+  document.removeEventListener('paste', probe, { capture: true })
   await settle()
-  expect(e.defaultPrevented).toBe(false)
+  expect(seenByEditor).toBe(true)
   expect(panel.querySelectorAll('.tfi-thumb')).toHaveLength(0)
+})
+
+test('an image paste is taken by the panel before the editor sees it', async () => {
+  const { panel } = await setup(fakeAi(async () => goodAnswer()).ai)
+  let prevented = false
+  const probe = (e: Event) => { prevented = e.defaultPrevented }
+  document.addEventListener('paste', probe, { capture: true })
+  paste(document.body, [image(3)])
+  document.removeEventListener('paste', probe, { capture: true })
+  await settle()
+  expect(prevented).toBe(true)
+  expect(panel.querySelectorAll('.tfi-thumb')).toHaveLength(1)
+})
+
+test('a second click on Read tab while the first is still starting starts no second run', async () => {
+  let runs = 0
+  const waiting: (() => void)[] = []
+  const finishStatus = () => waiting.splice(0).forEach(f => f())
+  const ai: AiAccess = {
+    status: () => new Promise(r => { waiting.push(() => r({ ready: true, label: 'L', problem: null })) }),
+    run: async () => { runs++; return goodAnswer() },
+    openSettings: () => {},
+  }
+  const { panel, app } = await setup(ai)
+  finishStatus() // the status read when the panel opened
+  paste(document, [image()])
+  await settle()
+  click(panel, 'read')
+  // the second click of a double-click lands on the button now in that place (Cancel)
+  panel.querySelector<HTMLButtonElement>('[data-action="read"], [data-action="cancel"]')!
+    .dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }))
+  finishStatus()
+  await settle()
+  expect(runs).toBe(1)
+  expect(app.store.get().sections.filter(x => x.name.startsWith('From image'))).toHaveLength(1)
+})
+
+test('an answer that arrives after Cancel inserts nothing', async () => {
+  let answer!: (v: unknown) => void
+  const ai: AiAccess = {
+    status: async () => ({ ready: true, label: 'L', problem: null }),
+    run: () => new Promise(r => { answer = r }), // like the real service: ignores the abort, answers later
+    openSettings: () => {},
+  }
+  const { panel, app } = await setup(ai)
+  paste(document, [image()])
+  await settle()
+  click(panel, 'read')
+  await settle()
+  click(panel, 'cancel')
+  answer(goodAnswer())
+  await settle()
+  expect(app.store.get().sections).toHaveLength(1)
+  expect(text(panel)).toContain('Cancelled.')
 })
