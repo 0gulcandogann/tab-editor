@@ -1,14 +1,18 @@
 import { FILE_EXTENSION } from '../core/format'
 
-export interface OpenedFile { name: string; text: string; handle?: FileSystemFileHandle }
+/** Where a song lives: a browser file handle, or a path in the desktop app. */
+export type FileRef = FileSystemFileHandle | { path: string }
+
+export interface OpenedFile { name: string; text: string; handle?: FileRef }
 
 export interface FileIO {
   /** null when the user cancels */
   /** `extensions`: other file types plugins can import, e.g. ['.txt'] */
   open(extensions?: string[]): Promise<OpenedFile | null>
   /** Writes to `handle` when given, otherwise asks for a name. null when the user cancels. */
-  save(text: string, name: string, handle?: FileSystemFileHandle): Promise<{ name: string; handle?: FileSystemFileHandle } | null>
-  download(blob: Blob, name: string): void
+  save(text: string, name: string, handle?: FileRef): Promise<{ name: string; handle?: FileRef } | null>
+  /** may ask where to put the file (desktop); a rejection is shown as "Could not export" */
+  download(blob: Blob, name: string): void | Promise<void>
 }
 
 interface PickerWindow {
@@ -19,7 +23,7 @@ interface WritableHandle { createWritable(): Promise<{ write(t: string): Promise
 
 const TYPES = [{ description: 'tab.editor song', accept: { 'application/json': [FILE_EXTENSION] } }]
 const isAbort = (e: unknown) => e instanceof Error && e.name === 'AbortError'
-const withExt = (name: string) => (name.toLowerCase().endsWith(FILE_EXTENSION) ? name : name + FILE_EXTENSION)
+export const withExt = (name: string) => (name.toLowerCase().endsWith(FILE_EXTENSION) ? name : name + FILE_EXTENSION)
 
 /** File System Access API where the browser has it; upload and download otherwise. */
 export function browserFileIO(win: Window = window): FileIO {
@@ -70,7 +74,7 @@ export function browserFileIO(win: Window = window): FileIO {
       })
     },
     async save(text, name, handle) {
-      if (handle) {
+      if (handle && !('path' in handle)) {
         await write(handle, text)
         return { name: handle.name, handle }
       }

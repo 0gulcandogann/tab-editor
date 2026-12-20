@@ -191,3 +191,13 @@ test('a failing autosave shows one toast, not one per edit', async () => {
   expect(root.querySelector('.toast')).toBeNull()
   warn.mockRestore()
 })
+
+test('an export whose write fails shows Could not export', async () => {
+  const { files } = fakeFiles()
+  files.download = vi.fn(async () => { throw new Error('disk full') })
+  const { root } = mount({ files })
+  ;(root.querySelector('[data-action="export"]') as HTMLElement).click()
+  ;(root.querySelector('.export-menu [data-op="svg"]') as HTMLElement).click()
+  await flush()
+  expect(root.querySelector('.toast')!.textContent).toBe('Could not export: disk full')
+})

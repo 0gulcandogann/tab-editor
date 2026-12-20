@@ -3,7 +3,7 @@ import { createStore, type Store } from '../core/store'
 import { createScore, newId, type Measure, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
-import { browserFileIO, type FileIO } from '../io/files'
+import { browserFileIO, type FileIO, type FileRef } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
@@ -66,7 +66,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   const files = deps.files ?? browserFileIO()
   const confirmFn = deps.confirm ?? ((m: string) => window.confirm(m))
   let fileName = UNTITLED
-  let fileHandle: FileSystemFileHandle | undefined
+  let fileHandle: FileRef | undefined
   // a restored session exists in no file yet, so it counts as unsaved
   let dirty = deps.initial !== undefined
   /** set while a song is loaded, so the reset does not count as a change */
@@ -204,7 +204,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   }
 
   /** Replaces the song: history, cursor and selection start over. */
-  function load(score: Score, name: string, handle?: FileSystemFileHandle) {
+  function load(score: Score, name: string, handle?: FileRef) {
     loading = true
     cursor = { ...initialCursor(), duration: cursor.duration }
     pending = null
@@ -286,14 +286,18 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     if (op?.startsWith('plugin:')) {
       const x = host.exporters().find(e => e.id === op.slice('plugin:'.length))
       const blob = x && await host.runExporter(x.id)
-      if (x && blob) files.download(blob, `${baseName()}${x.extension}`)
+      try {
+        if (x && blob) await files.download(blob, `${baseName()}${x.extension}`)
+      } catch (e) {
+        toast(`Could not export: ${errText(e)}`)
+      }
       return
     }
     if (op !== 'svg' && op !== 'png') return
     const svg = standaloneSvg(store.get())
     try {
-      if (op === 'svg') files.download(new Blob([svg], { type: 'image/svg+xml' }), `${baseName()}.svg`)
-      else files.download(await svgToPng(svg), `${baseName()}.png`)
+      if (op === 'svg') await files.download(new Blob([svg], { type: 'image/svg+xml' }), `${baseName()}.svg`)
+      else await files.download(await svgToPng(svg), `${baseName()}.png`)
     } catch (e) {
       toast(`Could not export: ${errText(e)}`)
     }
