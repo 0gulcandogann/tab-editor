@@ -139,9 +139,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       <aside class="plugins">
         <div class="label">plugins</div>
         <div data-role="panels"></div>
-        <div class="plug"><h4>▶ YouTube panel</h4><p>Video side by side, loop and slow down.</p></div>
-        <div class="plug"><h4>◎ Tab from screenshot · AI</h4><p>Draft tab from an image.</p></div>
-        <div class="plug"><h4>+ install plugin</h4><p>Community-made plugins.</p></div>
       </aside>
     </div>
     <footer class="status"><span class="pos"></span>${HINTS}</footer>

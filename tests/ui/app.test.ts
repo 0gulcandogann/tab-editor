@@ -26,7 +26,8 @@ test('renders the shell: brand, sections, plugins, status', () => {
   const { root } = mount()
   expect(root.querySelector('.brand')?.textContent).toBe('tab.editor')
   expect(root.querySelector('.side')?.textContent).toContain('Riff 1')
-  expect(root.querySelectorAll('.plug')).toHaveLength(3)
+  // only real plugin panels: no placeholder cards for features that do not exist
+  expect(root.querySelectorAll('.plugins .plug:not(.panel)')).toHaveLength(0)
   expect(root.querySelector('.status .pos')?.textContent).toBe('bar 1 · beat 1 · string 1')
   expect(root.querySelector('svg.tab')).not.toBeNull()
 })

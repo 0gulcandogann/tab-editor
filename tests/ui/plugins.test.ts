@@ -75,7 +75,7 @@ test('a plugin panel mounts on first expand and cleans up on destroy', async () 
   panel.querySelector<HTMLButtonElement>('h4 button')!.click() // collapse
   panel.querySelector<HTMLButtonElement>('h4 button')!.click() // expand again: no second mount
   expect(mounts).toBe(1)
-  expect(root.querySelectorAll('.plugins .plug:not(.panel)').length).toBe(3) // placeholders stay
+  expect(root.querySelectorAll('.plugins .plug.panel').length).toBe(1)
   app.destroy(); current = null
   expect(cleaned).toBe(1)
 })
