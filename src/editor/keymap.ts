@@ -3,6 +3,7 @@ import { measureFill } from '../core/duration'
 import { newId, type Beat, type Duration, type DurationValue, type Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { initialCursor, type Cursor } from './cursor'
+import { collapse, deleteSelectionEdits, makeSectionEdits, nextSectionName, selectedRange } from './selection'
 
 export { initialCursor, type Cursor }
 
@@ -49,6 +50,34 @@ function clampCursor(score: Score, c: Cursor): Cursor {
 }
 
 export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit | null, k: KeyInput): KeyResult {
+  const last = readingOrder(score).length - 1
+  const result = (edits: Edit[], cursor: Cursor): KeyResult => ({ edits, cursor, pending: null, handled: true, mergeWithPrevious: false })
+  const clampRef = (r: number) => Math.max(0, Math.min(r, last))
+  if (!k.alt && last >= 0) {
+    if (k.shift && (k.key === 'ArrowLeft' || k.key === 'ArrowRight')) {
+      const anchor = clampRef(cursorIn.anchor ?? cursorIn.ref)
+      const ref = clampRef(clampRef(cursorIn.ref) + (k.key === 'ArrowRight' ? 1 : -1))
+      return result([], { ...cursorIn, ref, beat: 0, anchor })
+    }
+    if (k.ctrl && k.key.toLowerCase() === 'a') return result([], { ...cursorIn, anchor: 0, ref: last, beat: 0 })
+    if (cursorIn.anchor !== undefined) {
+      if (k.key === 'Escape') return result([], collapse(cursorIn))
+      const sel = { ...cursorIn, anchor: clampRef(cursorIn.anchor), ref: clampRef(cursorIn.ref) }
+      if (selectedRange(sel) && (k.key === 'Delete' || k.key === 'Backspace')) {
+        const r = deleteSelectionEdits(score, sel)
+        return result(r.edits, r.cursor)
+      }
+      if (k.ctrl && k.key.toLowerCase() === 'g') {
+        const r = makeSectionEdits(score, sel, { newSectionId: newId(), restSectionId: newId() }, nextSectionName(score))
+        if (!r) return { edits: [], cursor: cursorIn, pending, handled: false, mergeWithPrevious: false }
+        return result(r.edits, r.cursor)
+      }
+    }
+  }
+  return handlePlain(score, collapse(cursorIn), pending, k)
+}
+
+function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | null, k: KeyInput): KeyResult {
   const cursor = clampCursor(score, cursorIn)
   const refs = readingOrder(score)
   const ref = refs[cursor.ref]

@@ -1,3 +1,4 @@
+import { nextSectionName } from '../editor/selection'
 import type { Edit } from '../core/edits'
 import { newId, type Score } from '../core/model'
 import { readingOrder } from '../core/order'
@@ -94,10 +95,7 @@ export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): vo
         const pid = newId()
         let edit: Edit
         if (op === 'add-new') {
-          const names = new Set(score.sections.map(s => s.name))
-          let n = score.sections.length + 1
-          while (names.has(`Section ${n}`)) n++
-          edit = { type: 'addSection', sectionId: newId(), name: `Section ${n}`, measureId: newId(), placementId: pid, at }
+          edit = { type: 'addSection', sectionId: newId(), name: nextSectionName(score), measureId: newId(), placementId: pid, at }
         } else edit = { type: 'placeSection', sectionId: opEl.dataset.section!, placementId: pid, at }
         if (tryApply([edit])) deps.jumpTo(firstRefOf(store.get(), pid))
         else render()

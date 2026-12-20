@@ -7,6 +7,8 @@ export interface Cursor {
   string: number
   /** duration used for new beats */
   duration: Duration
+  /** selection anchor (a reading-order ref); the selection is the measures from anchor to ref */
+  anchor?: number
 }
 
 export function initialCursor(): Cursor {

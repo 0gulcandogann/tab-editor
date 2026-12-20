@@ -202,3 +202,49 @@ test('Ctrl+Backspace on a one-measure section does nothing', () => {
   expect(r.handled).toBe(false)
   expect(r.edits).toEqual([])
 })
+
+const shift = (k: string, mods: Partial<KeyInput> = {}) => key(k, 0, { shift: true, ...mods })
+function bars(n: number): Score {
+  let s = createScore()
+  for (let i = 1; i < n; i++) s = applyEdit(s, { type: 'addMeasure', sectionId: s.sections[0]!.id, at: i, measureId: `B${i}` })
+  return s
+}
+
+test('Shift+→ twice selects 3 measures; → collapses; Esc clears', () => {
+  const s = bars(4)
+  let r = run(s, [shift('ArrowRight'), shift('ArrowRight')])
+  expect(r.c).toMatchObject({ anchor: 0, ref: 2, beat: 0 })
+  r = run(s, [shift('ArrowRight'), key('ArrowRight')])
+  expect(r.c.anchor).toBeUndefined()
+  r = run(s, [shift('ArrowRight'), key('Escape')])
+  expect(r.c.anchor).toBeUndefined()
+  expect(r.c.ref).toBe(1)
+  r = run(s, [shift('ArrowRight', { ctrl: true }), shift('ArrowLeft')])
+  expect(r.c).toMatchObject({ anchor: 0, ref: 0 })
+})
+
+test('Ctrl+A selects everything', () => {
+  const { c } = run(bars(3), [ctrl('a')], { ...initialCursor(), ref: 1 })
+  expect(c).toMatchObject({ anchor: 0, ref: 2 })
+})
+
+test('Delete with a selection deletes the measures', () => {
+  const { s, c } = run(bars(4), [shift('ArrowRight'), key('Delete')], { ...initialCursor(), ref: 1 })
+  expect(readingOrder(s)).toHaveLength(2)
+  expect(c).toMatchObject({ ref: 0 })
+  expect(c.anchor).toBeUndefined()
+})
+
+test('a digit with a selection collapses it and writes the fret', () => {
+  const { s, c } = run(bars(3), [shift('ArrowRight'), key('5')])
+  expect(c.anchor).toBeUndefined()
+  expect(fretAt(s, 1, 0, 0)).toBe(5)
+})
+
+test('Ctrl+G splits and the cursor lands in the new section', () => {
+  const { s, c } = run(bars(3), [ctrl('ArrowRight'), shift('ArrowRight'), ctrl('g')])
+  expect(s.sections.map(x => x.name)).toEqual(['Riff 1', 'Section 2'])
+  expect(c).toMatchObject({ ref: 1, beat: 0 })
+  expect(readingOrder(s)[1]!.sectionId).toBe(s.sections[1]!.id)
+  expect(run(bars(3), [ctrl('g')]).last).toEqual([])
+})
