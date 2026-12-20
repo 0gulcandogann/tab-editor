@@ -34,7 +34,7 @@ html.desktop #app { height: 100%; }
   -webkit-user-select: none;
 }
 .frame.inactive .titlebar { color: var(--ink-40); }
-.tb-mark { width: 14px; height: 14px; flex: none; pointer-events: none; }
+.tb-mark { width: 16px; height: 16px; flex: none; pointer-events: none; }
 .tb-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tb-controls { display: flex; align-self: stretch; }

@@ -3,6 +3,7 @@
  * app below it. Only the desktop app loads this file (and its CSS); the browser build has no frame.
  */
 import './frame.css'
+import markUrl from './app-mark.png'
 
 /** What the frame needs from the real window; tests pass a fake. */
 export interface WindowControls {
@@ -30,11 +31,7 @@ const ICON = {
   restore: svg('<rect x="1.5" y="3.2" width="5.3" height="5.3" rx="1.2"/><path d="M3.4 3.2v-.5c0-.6.4-1 1-1h2.9c.6 0 1 .4 1 1v2.9c0 .6-.4 1-1 1h-.5"/>'),
   close: svg('<path d="M2 2l6 6M8 2l-6 6"/>'),
 }
-const MARK = `<svg class="tb-mark" viewBox="0 0 16 16" aria-hidden="true" data-tauri-drag-region>
-  <rect x=".5" y=".5" width="15" height="15" rx="4" fill="#14181f"/>
-  <g stroke="#ecede7" stroke-width=".8" opacity=".9"><path d="M3.5 5h9M3.5 7.3h9M3.5 9.6h9M3.5 11.9h9"/></g>
-  <rect x="8.6" y="6.4" width="2.4" height="2.4" rx=".6" fill="#d95448"/>
-</svg>`
+const MARK = `<img class="tb-mark" src="${markUrl}" alt="" draggable="false">`
 
 export function mountFrame(root: HTMLElement, win: WindowControls): Frame {
   const doc = root.ownerDocument
