@@ -2,13 +2,16 @@ import { applyEdit } from '../core/edits'
 import { FormatError, validateScore } from '../core/format'
 import type { Score } from '../core/model'
 import type { Store } from '../core/store'
-import { API_VERSION, PluginEditError, type ExporterSpec, type ImporterSpec, type PanelSpec, type Plugin, type PluginContext, type PluginEvent } from './api'
+import { API_VERSION, PluginEditError, type AiAccess, type EditorAccess, type ExporterSpec, type ImporterSpec, type PanelSpec, type Plugin, type PluginContext, type PluginEvent } from './api'
 
 export interface HostDeps {
   store: Store
   getSelection(): { measureIds: string[] } | null
   report(pluginName: string, err: unknown): void
   notify(message: string): void
+  editor?: EditorAccess
+  /** given only to built-in plugins */
+  ai?: AiAccess
 }
 
 export interface HostCommand { id: string; title: string; plugin: string }
@@ -159,6 +162,8 @@ export function createPluginHost(deps: HostDeps): PluginHost {
       exporters: { register(spec) { own(spec.id, 'exporter'); track(exporters, { ...spec, extension: checkExtension(spec.extension), plugin: name }) } },
       importers: { register(spec) { own(spec.id, 'importer'); track(importers, { ...spec, extensions: spec.extensions.map(checkExtension), plugin: name }) } },
       notify: message => deps.notify(String(message)),
+      ...(deps.editor ? { editor: deps.editor } : {}),
+      ...(p.builtin && deps.ai ? { ai: deps.ai } : {}),
     }
   }
 

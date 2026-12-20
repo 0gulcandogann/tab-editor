@@ -171,3 +171,21 @@ test('selectionChanged fires after the render, and a listener that edits does no
   press('ArrowLeft', { shiftKey: true })
   expect(seen.at(-1)).toMatch(/2 bars selected/)
 })
+
+test('ctx.editor.cursorSection returns the section and placement under the cursor', async () => {
+  let editor: PluginContext['editor']
+  const p: Plugin = { id: 'ed', name: 'Ed', version: '1', activate: ctx => { editor = ctx.editor } }
+  const { app } = await mount([p])
+  const s = app.store.get()
+  expect(editor!.cursorSection()).toEqual({ sectionId: s.sections[0]!.id, placementId: s.songOrder[0]!.id })
+})
+
+test('ctx.editor.reveal moves the cursor to the first bar of that section', async () => {
+  let editor: PluginContext['editor']
+  const p: Plugin = { id: 'ed', name: 'Ed', version: '1', activate: ctx => { editor = ctx.editor } }
+  const { app, root } = await mount([p])
+  app.store.apply([{ type: 'addSection', sectionId: 'S2', name: 'Verse', measureId: 'M2', placementId: 'P2', at: 1 }])
+  editor!.reveal('S2')
+  expect(editor!.cursorSection()).toEqual({ sectionId: 'S2', placementId: 'P2' })
+  expect(root.querySelector('.status .pos')!.textContent).toMatch(/^bar 2 /)
+})

@@ -38,6 +38,11 @@ user sees a short message. The editor and the other plugins keep working.
 | `ctx.exporters.register({ id, title, extension, mime, export })` | Adds an entry to the **export** menu. `export(score)` returns a string or a Blob, which is downloaded as `<song name><extension>`. Extensions look like `.txt`. |
 | `ctx.importers.register({ id, title, extensions, import })` | Lets **Open…** read other files. `import(text)` returns a song, which is checked like a `.tabe` file before it opens. |
 | `ctx.notify(message)` | Shows a short message, e.g. "Copied". |
+| `ctx.editor?.cursorSection()` | The section and the placement (one appearance of it in the song) under the cursor, as `{ sectionId, placementId }`, or `null`. |
+| `ctx.editor?.reveal(sectionId)` | Moves the cursor to the first bar of that section. |
+| `ctx.ai?` | The AI the user set up in **AI settings**: `status()`, `run({ prompt, images, schema }, { signal })` and `openSettings()`. It exists only in the desktop app and only for the plugins that ship with tab.editor, because a request can cost the user money. `run` resolves with the answer as JSON matching `schema`, or rejects with a message for the user. |
+
+`editor` and `ai` are optional: check that they are there before using them.
 
 ## Changing the song
 

@@ -278,3 +278,23 @@ test('a plugin whose activate never settles does not hold back the others', asyn
   expect(host.commands().map(c => c.id)).toEqual(['good.x'])
   expect(settled).toBe(1)
 })
+
+test('a built-in plugin gets ctx.ai; a plugin not marked builtin does not', async () => {
+  const store = createStore(createScore())
+  const ai = { status: async () => ({ ready: true, label: 'x', problem: null }), run: async () => ({}), openSettings: () => {} }
+  const host = createPluginHost({ store, getSelection: () => null, report: () => {}, notify: () => {}, ai })
+  const seen: Record<string, unknown> = {}
+  await host.activate([
+    plugin('mine', ctx => { seen.mine = ctx.ai }, { builtin: true }),
+    plugin('other', ctx => { seen.other = ctx.ai }),
+  ])
+  expect(seen.mine).toBe(ai)
+  expect(seen.other).toBeUndefined()
+})
+
+test('without deps.ai, ctx.ai is undefined', async () => {
+  const { host } = setup()
+  let got: unknown = 'unset'
+  await host.activate([plugin('mine', ctx => { got = ctx.ai }, { builtin: true })])
+  expect(got).toBeUndefined()
+})

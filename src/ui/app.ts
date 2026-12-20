@@ -14,7 +14,7 @@ import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 import { mountPalette } from './palette'
 import { createPluginHost, keyName } from '../plugins/host'
-import type { Plugin } from '../plugins/api'
+import type { AiAccess, Plugin } from '../plugins/api'
 
 /** Time signatures offered in the top bar. */
 const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7/8', '9/8', '12/8']
@@ -61,6 +61,8 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** the user's AI, for built-in plugins (desktop app only) */
+  ai?: AiAccess
   /** the file the restored song belongs to, and whether it had unsaved edits (desktop app) */
   lastFile?: FileState
   /** told whenever the file name, the file or the saved state changes */
@@ -167,6 +169,20 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (!sel) return null
       return { measureIds: readingOrder(store.get()).slice(sel.from, sel.to + 1).map(r => r.measureId) }
     },
+    editor: {
+      cursorSection() {
+        const ref = readingOrder(store.get())[cursor.ref]
+        return ref ? { sectionId: ref.sectionId, placementId: ref.placementId } : null
+      },
+      reveal(sectionId) {
+        const ref = readingOrder(store.get()).findIndex(r => r.sectionId === sectionId)
+        if (ref < 0) return
+        pending = null
+        cursor = { ...collapse(cursor), ref, beat: 0 }
+        render()
+      },
+    },
+    ai: deps.ai,
     report(name, err) {
       console.warn(`tab.editor: plugin ${name} failed`, err)
       toast(`${name}: ${errText(err)}`)

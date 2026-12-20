@@ -16,6 +16,8 @@ export interface Plugin {
   version: string
   /** the API version the plugin was written for (default 1) */
   apiVersion?: number
+  /** set for the plugins that ship with tab.editor; only they get `ctx.ai` */
+  builtin?: boolean
   activate(ctx: PluginContext): void | Promise<void>
 }
 
@@ -45,6 +47,35 @@ export interface ImporterSpec {
 
 export type PluginEvent = 'scoreChanged' | 'selectionChanged'
 
+/** An image for the AI, as PNG bytes. */
+export interface AiImage { mime: 'image/png'; data: Uint8Array }
+export interface AiRequest {
+  prompt: string
+  images: AiImage[]
+  /** JSON Schema the answer must follow (strict: every property required, no extra properties) */
+  schema: object
+}
+export interface AiStatus {
+  ready: boolean
+  /** what the user picked, e.g. "Claude · subscription (Claude Code 3.1.0)" */
+  label: string
+  /** why it is not ready, for the user; null when ready */
+  problem: string | null
+}
+/** The AI the user set up in AI settings. Built-in plugins only, and only in the desktop app. */
+export interface AiAccess {
+  status(): Promise<AiStatus>
+  /** resolves with the answer as JSON; rejects with an Error whose message is meant for the user */
+  run(req: AiRequest, opts?: { signal?: AbortSignal }): Promise<unknown>
+  openSettings(): void
+}
+export interface EditorAccess {
+  /** the section and the placement (one appearance of it in the song) under the cursor */
+  cursorSection(): { sectionId: string; placementId: string } | null
+  /** moves the cursor to the first bar of the section's first placement */
+  reveal(sectionId: string): void
+}
+
 export interface PluginContext {
   readonly apiVersion: number
   commands: { register(id: string, title: string, run: () => void | Promise<void>): void }
@@ -64,6 +95,10 @@ export interface PluginContext {
   importers: { register(importer: ImporterSpec): void }
   /** a short message to the user, e.g. "Copied" */
   notify(message: string): void
+  /** the cursor; may be missing in hosts without an editor */
+  editor?: EditorAccess
+  /** the user's AI (desktop app, built-in plugins only) */
+  ai?: AiAccess
 }
 
 export class PluginEditError extends Error {
