@@ -174,6 +174,8 @@ export function applyEdit(score: Score, edit: Edit): Score {
     }
     case 'setTuning':
       if (edit.tuning.length === 0) throw new RangeError('empty tuning')
+      if (s.measures.some(m => m.voices.some(v => v.beats.some(b => b.notes.some(n => n.string >= edit.tuning.length)))))
+        throw new RangeError('the song has notes on strings this tuning does not have')
       s.tuning = [...edit.tuning]
       break
     case 'setKeySignature':

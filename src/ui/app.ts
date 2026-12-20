@@ -10,7 +10,7 @@ import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
-import { standaloneSvg, svgToPng } from '../render/exportSvg'
+import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 
 /** Time signatures offered in the top bar. */
@@ -45,6 +45,8 @@ export interface AppDeps {
   autosave?: Autosave
   files?: FileIO
   confirm?: (message: string) => boolean
+  /** shown once on start (e.g. the last session could not be restored) */
+  notice?: string
 }
 
 export const UNTITLED = 'untitled.tabe'
@@ -59,7 +61,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   const confirmFn = deps.confirm ?? ((m: string) => window.confirm(m))
   let fileName = UNTITLED
   let fileHandle: FileSystemFileHandle | undefined
-  let dirty = false
+  // a restored session exists in no file yet, so it counts as unsaved
+  let dirty = deps.initial !== undefined
   /** set while a song is loaded, so the reset does not count as a change */
   let loading = false
   let cursor: Cursor = initialCursor()
@@ -261,9 +264,11 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   // ---- autosave ----
   let warned = false
   const saveNow = debounce(() => {
-    autosave.save(serializeScore(store.get())).catch(e => {
-      if (!warned) console.warn('tab.editor: autosave failed', e)
+    autosave.save(serializeScore(store.get())).then(() => { warned = false }, e => {
+      if (warned) return
       warned = true
+      console.warn('tab.editor: autosave failed', e)
+      toast("Autosave isn't working right now. Save your song with Ctrl+S.")
     })
   }, AUTOSAVE_MS)
   window.addEventListener('pagehide', () => saveNow.flush(), { signal })
@@ -372,7 +377,13 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
 
   tuningSel.addEventListener('change', () => {
     const tuning = TUNINGS[tuningSel.value]
-    if (tuning) store.apply([{ type: 'setTuning', tuning }])
+    try {
+      if (tuning) store.apply([{ type: 'setTuning', tuning }])
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e
+      toast(`Could not change the tuning: ${e.message}.`)
+      render()
+    }
     tuningSel.blur()
   }, { signal })
 
@@ -387,6 +398,15 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
   render()
+  if (deps.notice) toast(deps.notice)
+  // print: one SVG per system, so a page break never cuts through a staff
+  const printArea = document.createElement('div')
+  printArea.className = 'print-score'
+  root.querySelector('.app')!.append(printArea)
+  window.addEventListener('beforeprint', () => {
+    printArea.innerHTML = systemSvgs(store.get(), 1000).map(s => `<div class="print-system">${s}</div>`).join('')
+  }, { signal })
+  window.addEventListener('afterprint', () => { printArea.innerHTML = '' }, { signal })
   signal.addEventListener('abort', () => { saveNow.flush(); clearTimeout(toastTimer) })
   return { store, destroy: () => life.abort() }
 }

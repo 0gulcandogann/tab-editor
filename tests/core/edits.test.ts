@@ -131,3 +131,9 @@ test('unknown measure id throws', () => {
   const e: Edit = { type: 'setNote', measureId: 'nope', beat: 0, string: 0, fret: 0 }
   expect(() => applyEdit(s, e)).toThrow()
 })
+
+test('setTuning refuses fewer strings than the notes use', () => {
+  let s = createScore({ tuning: [64, 59, 55, 50, 45, 40, 35] })
+  s = applyEdit(s, { type: 'setNote', measureId: s.measures[0]!.id, beat: 0, string: 6, fret: 2 })
+  expect(() => applyEdit(s, { type: 'setTuning', tuning: [64, 59, 55, 50, 45, 40] })).toThrow(RangeError)
+})

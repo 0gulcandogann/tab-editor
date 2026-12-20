@@ -2,6 +2,8 @@
 export interface Autosave {
   load(): Promise<string | null>
   save(text: string): Promise<void>
+  /** keeps a copy of an autosave that could not be restored */
+  backup(text: string): Promise<void>
 }
 
 export const AUTOSAVE_MS = 300
@@ -16,15 +18,31 @@ function request<T>(r: IDBRequest<T>): Promise<T> {
 
 /** IndexedDB autosave. Without IndexedDB (private mode, old browsers) it keeps nothing. */
 export function idbAutosave(idb: IDBFactory | undefined = globalThis.indexedDB): Autosave {
-  if (!idb) return { load: async () => null, save: async () => {} }
+  if (!idb) return { load: async () => null, save: async () => {}, backup: async () => {} }
   let db: Promise<IDBDatabase> | null = null
   const open = () => {
     if (!db) {
       const r = idb.open(DB, 1)
       r.onupgradeneeded = () => r.result.createObjectStore(STORE)
-      db = request(r)
+      // a failed or lost connection is opened again next time
+      db = request(r).catch(e => { db = null; throw e })
     }
     return db
+  }
+  const put = async (key: string, text: string) => {
+    try {
+      const d = await open()
+      const tx = d.transaction(STORE, 'readwrite')
+      tx.objectStore(STORE).put(text, key)
+      await new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error)
+      })
+    } catch (e) {
+      db = null
+      throw e
+    }
   }
   return {
     async load() {
@@ -32,24 +50,18 @@ export function idbAutosave(idb: IDBFactory | undefined = globalThis.indexedDB):
       const v = await request(d.transaction(STORE, 'readonly').objectStore(STORE).get(KEY))
       return typeof v === 'string' ? v : null
     },
-    async save(text) {
-      const d = await open()
-      const tx = d.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put(text, KEY)
-      await new Promise<void>((resolve, reject) => {
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
-        tx.onabort = () => reject(tx.error)
-      })
-    },
+    save: text => put(KEY, text),
+    backup: text => put(`backup-${Date.now()}`, text),
   }
 }
 
-export function memoryAutosave(initial: string | null = null): Autosave & { text: string | null } {
+export function memoryAutosave(initial: string | null = null): Autosave & { text: string | null; backupText: string | null } {
   const a = {
     text: initial,
+    backupText: null as string | null,
     load: async () => a.text,
     save: async (t: string) => { a.text = t },
+    backup: async (t: string) => { a.backupText = t },
   }
   return a
 }

@@ -61,6 +61,8 @@ function beat(v: unknown, where: string, strings: number): Beat {
     rest: bool(o.rest),
     notes: arr(o.notes ?? [], `${where}: notes`).map(n => note(n, where, strings)),
   }
+  if (new Set(b.notes.map(n => n.string)).size !== b.notes.length) fail(`${where}: two notes on one string`)
+  if (b.notes.length > 0) b.rest = false
   if (bool(o.palmMute)) b.palmMute = true
   return b
 }
@@ -99,7 +101,9 @@ export function parseScore(text: string): Score {
     const s = obj(v, `section ${i + 1}`)
     const measureIds = arr(s.measureIds, `section ${i + 1}: measures`).map(id => str(id, `section ${i + 1}: measure id`))
     if (measureIds.length === 0) fail(`section ${i + 1} has no measures`)
-    return { id: str(s.id, `section ${i + 1}: id`), name: str(s.name, `section ${i + 1}: name`), measureIds }
+    const name = str(s.name, `section ${i + 1}: name`).trim()
+    if (!name) fail(`section ${i + 1} has no name`)
+    return { id: str(s.id, `section ${i + 1}: id`), name, measureIds }
   })
   const songOrder: Placement[] = arr(o.songOrder, 'song order').map((v, i) => {
     const p = obj(v, `placement ${i + 1}`)
@@ -109,8 +113,17 @@ export function parseScore(text: string): Score {
 
   const ids = [...measures.map(m => m.id), ...sections.map(s => s.id), ...songOrder.map(p => p.id),
     ...measures.flatMap(m => m.voices.flatMap(v => v.beats.map(b => b.id)))]
-  const dup = ids.find((id, i) => ids.indexOf(id) !== i)
-  if (dup !== undefined) fail(`the id "${dup}" is used twice`)
+  const seen = new Set<string>()
+  for (const id of ids) {
+    if (seen.has(id)) fail(`the id "${id}" is used twice`)
+    seen.add(id)
+  }
+  // the editor assumes each measure belongs to exactly one section, once
+  const owner = new Set<string>()
+  for (const s of sections) for (const id of s.measureIds) {
+    if (owner.has(id)) fail(`a measure is used twice (in section "${s.name}")`)
+    owner.add(id)
+  }
   const measureIds = new Set(measures.map(m => m.id))
   for (const s of sections) for (const id of s.measureIds) if (!measureIds.has(id)) fail(`section "${s.name}" points to a missing measure`)
   const sectionIds = new Set(sections.map(s => s.id))

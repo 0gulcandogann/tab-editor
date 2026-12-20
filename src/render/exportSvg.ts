@@ -1,6 +1,6 @@
 import type { Score } from '../core/model'
 import css from '../ui/styles.css?raw'
-import { layoutTab } from './tabLayout'
+import { layoutTab, type TabLayout } from './tabLayout'
 import { renderTabSvg } from './tabSvg'
 
 /** The light theme's accent, oklch(.62 .17 28), in sRGB for viewers without oklch support. */
@@ -17,10 +17,24 @@ function lightVars(): Map<string, string> {
   return vars
 }
 
+/** The CSS with every @-block (e.g. @media print) removed, so only unconditional rules are exported. */
+function withoutAtRules(text: string): string {
+  let out = ''
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== '@') { out += text[i]; continue }
+    const open = text.indexOf('{', i)
+    if (open < 0) break
+    let depth = 1, j = open + 1
+    for (; j < text.length && depth > 0; j++) depth += text[j] === '{' ? 1 : text[j] === '}' ? -1 : 0
+    i = j - 1
+  }
+  return out
+}
+
 /** The score rules of styles.css (svg.tab, .t-*, .n-*, .s-*) with every variable resolved to a plain colour. */
 function scoreStyle(): string {
   const vars = lightVars()
-  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)]
+  const rules = [...withoutAtRules(css.replace(/\/\*[\s\S]*?\*\//g, '')).matchAll(/([^{}]+)\{([^}]*)\}/g)]
     .map(m => [m[1]!.trim(), m[2]!.trim()] as const)
     .filter(([sel]) => sel.split(',').every(p => /^(svg\.tab|\.[tns]-[\w-]+)$/.test(p.trim())))
   const resolve = (v: string): string =>
@@ -32,17 +46,36 @@ function scoreStyle(): string {
   return rules.map(([sel, body]) => `${sel.replace('svg.tab', 'svg')}{${resolve(body)}}`).join('')
 }
 
-/** A self-contained SVG of the score in the light theme, without cursor or selection. */
-export function standaloneSvg(score: Score, width = 1000): string {
-  const svg = renderTabSvg(score, layoutTab(score, width), null)
+function withStyle(score: Score, svg: string): string {
   const open = svg.indexOf('>') + 1
   const title = esc(score.meta.title.trim() || 'tab.editor score')
   const head = `<title>${title}</title><style>${scoreStyle()}</style><rect width="100%" height="100%" fill="${PAPER}"/>`
   return svg.slice(0, open) + head + svg.slice(open)
 }
 
+/** One standalone SVG per system (line of music), for printing without cutting a staff. */
+export function systemSvgs(score: Score, width = 1000): string[] {
+  const layout = layoutTab(score, width)
+  return layout.systems.map((sys, i) => {
+    const next = layout.systems[i + 1]
+    const height = (next ? next.y : layout.height) - sys.y
+    const one: TabLayout = { width: layout.width, height, systems: [{ ...sys, y: 0 }] }
+    return withStyle(score, renderTabSvg(score, one, null))
+  })
+}
+
+/** Canvas scale for a PNG: 2× unless that passes the browsers' canvas limits (16384 px a side, ~16M pixels). */
+export function pngScale(width: number, height: number, wanted = 2): number {
+  return Math.min(wanted, 16384 / width, 16384 / height, Math.sqrt(16_000_000 / (width * height)))
+}
+
+/** A self-contained SVG of the score in the light theme, without cursor or selection. */
+export function standaloneSvg(score: Score, width = 1000): string {
+  return withStyle(score, renderTabSvg(score, layoutTab(score, width), null))
+}
+
 /** Rasterizes an SVG string to a PNG blob (browser only). */
-export async function svgToPng(svg: string, scale = 2): Promise<Blob> {
+export async function svgToPng(svg: string, wanted = 2): Promise<Blob> {
   const img = new Image()
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
   try {
@@ -51,6 +84,7 @@ export async function svgToPng(svg: string, scale = 2): Promise<Blob> {
       img.onerror = () => reject(new Error('the score image could not be drawn'))
       img.src = url
     })
+    const scale = pngScale(img.width, img.height, wanted)
     const canvas = document.createElement('canvas')
     canvas.width = Math.ceil(img.width * scale)
     canvas.height = Math.ceil(img.height * scale)

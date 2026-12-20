@@ -69,3 +69,17 @@ test('parseScore drops unknown fields and fills missing meta', () => {
   expect(s.meta).toEqual({ title: '', artist: '' })
   expect(s.measures[0].voices[0].beats[0].junk).toBeUndefined()
 })
+
+test.each([
+  ['a measure in two sections', broken(o => o.sections.push({ id: 'S2', name: 'B', measureIds: [o.measures[0].id] }))],
+  ['a measure twice in a section', broken(o => o.sections[0].measureIds.push(o.measures[0].id))],
+  ['a blank section name', broken(o => (o.sections[0].name = '   '))],
+  ['two notes on one string', broken(o => (o.measures[0].voices[0].beats[0] = { id: 'b', rest: false, duration: { value: 4, dots: 0 }, notes: [{ string: 1, fret: 1 }, { string: 1, fret: 2 }] }))],
+])('parseScore refuses %s (the editor assumes otherwise)', (_, text) => {
+  expect(() => parseScore(text)).toThrow(FormatError)
+})
+
+test('a beat with notes is never a rest', () => {
+  const s = parseScore(broken(o => (o.measures[0].voices[0].beats[0].notes = [{ string: 0, fret: 1 }])))
+  expect(s.measures[0]!.voices[0]!.beats[0]!.rest).toBe(false)
+})

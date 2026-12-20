@@ -127,6 +127,9 @@ svg.tab { display: block; font-family: var(--mono); }
 .file-menu kbd, .export-menu kbd { color: var(--ink-60); font-size: 0.85em; }
 .toast { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 6px; max-width: 80vw; }
 
+/* hidden on screen; filled just before printing */
+.print-score { display: none; }
+
 /* print: only the score, in the light colours on white */
 @media print {
   :root, :root[data-theme="dark"] {
@@ -134,7 +137,10 @@ svg.tab { display: block; font-family: var(--mono); }
     --ink-10: rgba(20,24,31,.08); --ink-15: rgba(20,24,31,.13); --ink-25: rgba(20,24,31,.18);
     --ink-40: rgba(20,24,31,.34); --ink-60: rgba(20,24,31,.58); --ink-70: rgba(20,24,31,.72);
   }
-  .topbar, .side, .plugins, .toolbar, .status, .toast { display: none !important; }
+  .topbar, .side, .plugins, .toolbar, .status, .toast, .sechead, .editor { display: none !important; }
+  .print-score { display: block; }
+  .print-system { break-inside: avoid; page-break-inside: avoid; }
+  .print-system svg { display: block; max-width: 100%; height: auto; }
   .app, .body, .main, .editor { display: block; height: auto; overflow: visible; }
   .n-cursor, .s-sel { display: none; }
   .t-cur { fill: var(--paper); }

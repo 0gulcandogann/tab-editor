@@ -58,10 +58,10 @@ test('edits autosave the serialized score after the debounce', async () => {
   expect(app.store.get()).toEqual(parseScore(autosave.text!))
 })
 
-test('mounting with an initial score shows it; the name is untitled.tabe', () => {
+test('mounting with an initial score shows it as an unsaved untitled.tabe', () => {
   const { root, app } = mount({ initial: songWithFret(7) })
   expect(fretOn(app.store.get())).toBe(7)
-  expect(fileLabel(root)).toBe('untitled.tabe')
+  expect(fileLabel(root)).toBe('untitled.tabe •')
   expect(root.querySelector('svg.tab')!.textContent).toContain('7')
 })
 
@@ -123,10 +123,11 @@ test('opening while dirty asks first; "cancel" keeps everything', async () => {
 
 test('a cancelled picker changes nothing', async () => {
   const { files } = fakeFiles({ open: null, saveAs: null })
-  const { root, app } = mount({ files })
+  const { root, app } = mount({ files, confirm: () => true })
   press('2')
   press('s', { ctrlKey: true }); await flush()
   press('o', { ctrlKey: true }); await flush()
+  expect(files.open).toHaveBeenCalled()
   expect(fileLabel(root)).toBe('untitled.tabe •')
   expect(fretOn(app.store.get())).toBe(2)
   expect(root.querySelector('.toast')).toBeNull()
@@ -161,4 +162,32 @@ test('Export → SVG downloads <name>.svg with the standalone markup', async () 
   expect(name).toBe('riff.svg')
   expect(blob.type).toBe('image/svg+xml')
   expect(await blob.text()).toContain('<title>tab.editor score</title>')
+})
+
+test('a restored song counts as unsaved: New asks first', async () => {
+  const confirm = vi.fn(() => false)
+  const { root, app } = mount({ initial: songWithFret(7), confirm })
+  expect(fileLabel(root)).toBe('untitled.tabe •')
+  ;(root.querySelector('[data-action="file"]') as HTMLElement).click()
+  ;(root.querySelector('.file-menu [data-op="new"]') as HTMLElement).click(); await flush()
+  expect(confirm).toHaveBeenCalled()
+  expect(fretOn(app.store.get())).toBe(7)
+})
+
+test('a start-up notice is shown as a toast', () => {
+  const { root } = mount({ notice: 'Your last session could not be restored.' })
+  expect(root.querySelector('.toast[role="alert"]')!.textContent).toBe('Your last session could not be restored.')
+})
+
+test('a failing autosave shows one toast, not one per edit', async () => {
+  vi.useFakeTimers()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const autosave = { load: async () => null, save: () => Promise.reject(new Error('quota')), backup: async () => {} }
+  const { root } = mount({ autosave })
+  press('1'); await vi.advanceTimersByTimeAsync(400)
+  expect(root.querySelector('.toast')!.textContent).toMatch(/Autosave isn't working/)
+  root.querySelector('.toast')!.remove()
+  press('2'); await vi.advanceTimersByTimeAsync(400)
+  expect(root.querySelector('.toast')).toBeNull()
+  warn.mockRestore()
 })
