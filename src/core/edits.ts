@@ -25,6 +25,9 @@ export type Edit =
   | { type: 'unlinkPlacement'; placementId: string; sectionId: string }
   | { type: 'deleteMeasure'; measureId: string }
   | { type: 'setTimeSignature'; measureId: string; timeSignature: TimeSig }
+  | { type: 'insertMeasures'; sectionId: string; at: number; pasteId: string; measures: Measure[] }
+  | { type: 'clearMeasure'; measureId: string }
+  | { type: 'splitSection'; sectionId: string; from: number; to: number; newSectionId: string; restSectionId: string; name: string }
 
 export const MAX_FRET = 24
 
@@ -268,6 +271,63 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const before = idx > 0 ? sectionMeterAt(s, sec, idx - 1) : null
       if (before && sameSig(before, want)) delete m.timeSignature
       else m.timeSignature = want
+      break
+    }
+    case 'insertMeasures': {
+      const sec = sectionOf(s, edit.sectionId)
+      const at = clampIndex(edit.at, sec.measureIds.length)
+      const sectionMeter = at === 0 && sec.measureIds.length > 0 ? sectionMeterAt(s, sec, 0) : null
+      const copies = edit.measures.map((src, i) => {
+        const id = `${edit.pasteId}.${i}`
+        assertNewIds(s, { measure: id })
+        const m = structuredClone(src)
+        m.id = id
+        m.voices.forEach(v => v.beats.forEach((b, j) => (b.id = `${id}.${j}`)))
+        return m
+      })
+      if (sectionMeter && copies[0] && !copies[0].timeSignature) copies[0].timeSignature = sectionMeter
+      s.measures.push(...copies)
+      sec.measureIds.splice(at, 0, ...copies.map(m => m.id))
+      break
+    }
+    case 'clearMeasure': {
+      const m = measureOf(s, edit.measureId)
+      m.voices = [{ beats: [{ ...restBeat(), id: `${m.id}.0` }] }]
+      break
+    }
+    case 'splitSection': {
+      const sec = sectionOf(s, edit.sectionId)
+      const n = sec.measureIds.length
+      const { from, to } = edit
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to >= n) throw new RangeError(`bad range ${from}..${to}`)
+      if (from === 0 && to === n - 1) throw new RangeError('the whole section is selected')
+      if (s.songOrder.some(p => p.sectionId === sec.id && p.repeat > 1)) throw new RangeError('section has a repeated placement')
+      const hasRest = to < n - 1
+      assertNewIds(s, { section: edit.newSectionId })
+      if (hasRest) assertNewIds(s, { section: edit.restSectionId })
+      const name = edit.name.trim()
+      if (!name) throw new RangeError('empty section name')
+      // every part starts with the meter it already plays in
+      const pin = (idx: number) => {
+        const m = measureOf(s, sec.measureIds[idx]!)
+        if (!m.timeSignature) m.timeSignature = sectionMeterAt(s, sec, idx)
+      }
+      pin(from)
+      if (hasRest) pin(to + 1)
+      const ids = sec.measureIds
+      s.sections.push({ id: edit.newSectionId, name, measureIds: ids.slice(from, to + 1) })
+      if (hasRest) s.sections.push({ id: edit.restSectionId, name: `${sec.name} (2)`, measureIds: ids.slice(to + 1) })
+      s.songOrder = s.songOrder.flatMap(p => {
+        if (p.sectionId !== sec.id) return [p]
+        const out: Placement[] = []
+        if (from > 0) out.push(p)
+        out.push({ id: from > 0 ? `${p.id}.g` : p.id, sectionId: edit.newSectionId, repeat: 1 })
+        if (hasRest) out.push({ id: `${p.id}.r`, sectionId: edit.restSectionId, repeat: 1 })
+        return out
+      })
+      if (s.songOrder.filter((p, i, a) => a.findIndex(q => q.id === p.id) !== i).length) throw new Error('placement id collision')
+      if (from > 0) sec.measureIds = ids.slice(0, from)
+      else s.sections = s.sections.filter(x => x !== sec)
       break
     }
   }
