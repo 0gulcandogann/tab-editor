@@ -69,6 +69,7 @@ or an empty section are refused, and the song is left exactly as it was.
 3. Add it to the list in [`src/plugins/index.ts`](../src/plugins/index.ts).
 
 Loading plugins from a URL is not supported yet. It will come together with a permission prompt, because plugins run inside the page.
+In the desktop app the page can also read and write any file the user can (that is how Open and Save work), so a plugin from a URL would get the same reach; that prompt must cover it.
 
 ## Walk-through: "Export as text tab"
 
