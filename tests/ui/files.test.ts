@@ -150,3 +150,15 @@ test('New resets to an empty song named untitled.tabe', async () => {
   expect(fileLabel(root)).toBe('untitled.tabe')
   expect(app.store.canUndo()).toBe(false)
 })
+
+test('Export → SVG downloads <name>.svg with the standalone markup', async () => {
+  const { files } = fakeFiles()
+  const { root } = mount({ files })
+  press('s', { ctrlKey: true }); await flush() // named riff.tabe
+  ;(root.querySelector('[data-action="export"]') as HTMLElement).click()
+  ;(root.querySelector('.export-menu [data-op="svg"]') as HTMLElement).click(); await flush()
+  const [blob, name] = (files.download as ReturnType<typeof vi.fn>).mock.calls[0]! as [Blob, string]
+  expect(name).toBe('riff.svg')
+  expect(blob.type).toBe('image/svg+xml')
+  expect(await blob.text()).toContain('<title>tab.editor score</title>')
+})

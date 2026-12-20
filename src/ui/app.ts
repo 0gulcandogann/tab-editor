@@ -10,6 +10,7 @@ import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
+import { standaloneSvg, svgToPng } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 
 /** Time signatures offered in the top bar. */
@@ -83,7 +84,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       <label class="chip" data-role="time-chip">time <select data-action="time"></select></label>
       <button class="chip" disabled title="coming soon">Ctrl K commands</button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
-      <button class="btn" disabled title="coming soon">export</button>
+      <span class="exportwrap"><button class="btn" data-action="export">export</button>
+        <div class="export-menu" hidden>
+          <button data-op="svg">SVG image</button>
+          <button data-op="png">PNG image</button>
+          <button data-op="print">Print… <kbd>Ctrl P</kbd></button>
+        </div></span>
     </header>
     <div class="body">
       <nav class="side"><div class="label">sections</div><div data-role="sections"></div></nav>
@@ -225,6 +231,31 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   }, { signal })
   document.addEventListener('mousedown', e => {
     if (!fileMenu.hidden && !(e.target as Element).closest?.('.filewrap')) fileMenu.hidden = true
+  }, { signal })
+
+  // ---- export ----
+  const exportBtn = $<HTMLButtonElement>('[data-action="export"]')
+  const exportMenu = $<HTMLElement>('.export-menu')
+  const baseName = () => fileName.replace(/\.tabe$/i, '') || 'score'
+  async function exportAs(op: string | undefined) {
+    exportMenu.hidden = true
+    if (op === 'print') { window.print(); return }
+    if (op !== 'svg' && op !== 'png') return
+    const svg = standaloneSvg(store.get())
+    try {
+      if (op === 'svg') files.download(new Blob([svg], { type: 'image/svg+xml' }), `${baseName()}.svg`)
+      else files.download(await svgToPng(svg), `${baseName()}.png`)
+    } catch (e) {
+      toast(`Could not export: ${errText(e)}`)
+    }
+  }
+  exportBtn.addEventListener('click', () => { exportMenu.hidden = !exportMenu.hidden; fileMenu.hidden = true }, { signal })
+  exportMenu.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]')
+    if (b) void exportAs(b.dataset.op)
+  }, { signal })
+  document.addEventListener('mousedown', e => {
+    if (!exportMenu.hidden && !(e.target as Element).closest?.('.exportwrap')) exportMenu.hidden = true
   }, { signal })
 
   // ---- autosave ----

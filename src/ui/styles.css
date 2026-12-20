@@ -116,12 +116,27 @@ svg.tab { display: block; font-family: var(--mono); }
 .add-menu button[data-op="add-new"] { color: var(--accent); }
 
 /* file menu and toast */
-.filewrap { position: relative; }
+.filewrap, .exportwrap { position: relative; }
 .file { border: 0; background: none; font: inherit; color: var(--ink-60); cursor: pointer; padding: 4px 6px; border-radius: 4px; }
 .file:hover { background: var(--accent-12); color: var(--ink); }
-.file-menu { position: absolute; top: 100%; left: 0; z-index: 10; min-width: 200px; border: 1px solid var(--ink-15); border-radius: 6px; background: var(--paper); display: flex; flex-direction: column; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
-.file-menu[hidden] { display: none; }
-.file-menu button { display: flex; justify-content: space-between; gap: 16px; border: 0; background: none; text-align: left; font: inherit; color: var(--ink-70); padding: 6px 8px; border-radius: 4px; cursor: pointer; }
-.file-menu button:hover { background: var(--accent-12); color: var(--ink); }
-.file-menu kbd { color: var(--ink-60); font-size: 0.85em; }
+.file-menu, .export-menu { position: absolute; top: 100%; left: 0; z-index: 10; min-width: 200px; border: 1px solid var(--ink-15); border-radius: 6px; background: var(--paper); display: flex; flex-direction: column; padding: 4px; box-shadow: 0 6px 20px rgb(0 0 0 / 0.15); }
+.file-menu[hidden], .export-menu[hidden] { display: none; }
+.export-menu { left: auto; right: 0; }
+.file-menu button, .export-menu button { display: flex; justify-content: space-between; gap: 16px; border: 0; background: none; text-align: left; font: inherit; color: var(--ink-70); padding: 6px 8px; border-radius: 4px; cursor: pointer; }
+.file-menu button:hover, .export-menu button:hover { background: var(--accent-12); color: var(--ink); }
+.file-menu kbd, .export-menu kbd { color: var(--ink-60); font-size: 0.85em; }
 .toast { position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%); z-index: 20; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 6px; max-width: 80vw; }
+
+/* print: only the score, in the light colours on white */
+@media print {
+  :root, :root[data-theme="dark"] {
+    --paper: #fff; --panel: #fff; --ink: #14181f;
+    --ink-10: rgba(20,24,31,.08); --ink-15: rgba(20,24,31,.13); --ink-25: rgba(20,24,31,.18);
+    --ink-40: rgba(20,24,31,.34); --ink-60: rgba(20,24,31,.58); --ink-70: rgba(20,24,31,.72);
+  }
+  .topbar, .side, .plugins, .toolbar, .status, .toast { display: none !important; }
+  .app, .body, .main, .editor { display: block; height: auto; overflow: visible; }
+  .n-cursor, .s-sel { display: none; }
+  .t-cur { fill: var(--paper); }
+  .t-curtxt { fill: var(--ink); }
+}
