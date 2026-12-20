@@ -4,7 +4,8 @@ export interface OpenedFile { name: string; text: string; handle?: FileSystemFil
 
 export interface FileIO {
   /** null when the user cancels */
-  open(): Promise<OpenedFile | null>
+  /** `extensions`: other file types plugins can import, e.g. ['.txt'] */
+  open(extensions?: string[]): Promise<OpenedFile | null>
   /** Writes to `handle` when given, otherwise asks for a name. null when the user cancels. */
   save(text: string, name: string, handle?: FileSystemFileHandle): Promise<{ name: string; handle?: FileSystemFileHandle } | null>
   download(blob: Blob, name: string): void
@@ -40,10 +41,13 @@ export function browserFileIO(win: Window = window): FileIO {
   }
 
   return {
-    async open() {
+    async open(extensions = []) {
+      const types = extensions.length
+        ? [...TYPES, { description: 'songs from plugins', accept: { 'text/plain': extensions } }]
+        : TYPES
       if (w.showOpenFilePicker) {
         try {
-          const [handle] = await w.showOpenFilePicker({ types: TYPES, multiple: false })
+          const [handle] = await w.showOpenFilePicker({ types, multiple: false })
           if (!handle) return null
           const file = await handle.getFile()
           return { name: handle.name, text: await file.text(), handle }
@@ -55,7 +59,7 @@ export function browserFileIO(win: Window = window): FileIO {
       return new Promise<OpenedFile | null>(resolve => {
         const input = win.document.createElement('input')
         input.type = 'file'
-        input.accept = `${FILE_EXTENSION},application/json`
+        input.accept = [FILE_EXTENSION, 'application/json', ...extensions].join(',')
         input.addEventListener('cancel', () => resolve(null))
         input.addEventListener('change', () => {
           const file = input.files?.[0]

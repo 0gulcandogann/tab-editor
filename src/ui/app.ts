@@ -12,6 +12,9 @@ import { layoutTab } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
+import { mountPalette } from './palette'
+import { createPluginHost, keyName } from '../plugins/host'
+import type { Plugin } from '../plugins/api'
 
 /** Time signatures offered in the top bar. */
 const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7/8', '9/8', '12/8']
@@ -47,12 +50,15 @@ export interface AppDeps {
   confirm?: (message: string) => boolean
   /** shown once on start (e.g. the last session could not be restored) */
   notice?: string
+  /** plugins to activate (main.ts passes the built-in ones) */
+  plugins?: Plugin[]
 }
 
 export const UNTITLED = 'untitled.tabe'
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
-export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store; destroy(): void } {
+export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store; destroy(): void; ready: Promise<void> } {
   const life = new AbortController()
   const signal = life.signal
   const store = createStore(deps.initial ?? createScore())
@@ -85,7 +91,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
       <label class="chip" data-role="time-chip">time <select data-action="time"></select></label>
-      <button class="chip" disabled title="coming soon">Ctrl K commands</button>
+      <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K commands</button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
       <span class="exportwrap"><button class="btn" data-action="export">export</button>
         <div class="export-menu" hidden>
@@ -103,6 +109,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       </main>
       <aside class="plugins">
         <div class="label">plugins</div>
+        <div data-role="panels"></div>
         <div class="plug"><h4>▶ YouTube panel</h4><p>Video side by side, loop and slow down.</p></div>
         <div class="plug"><h4>◎ Tab from screenshot · AI</h4><p>Draft tab from an image.</p></div>
         <div class="plug"><h4>+ install plugin</h4><p>Community-made plugins.</p></div>
@@ -123,6 +130,26 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...collapse(cursor), ref, beat: keepBeat ? cursor.beat : 0 }; render() },
     signal,
   })
+
+  // ---- plugins ----
+  let lastSelKey = ''
+  const host = createPluginHost({
+    store,
+    getSelection() {
+      const sel = selectedRange(cursor)
+      if (!sel) return null
+      return { measureIds: readingOrder(store.get()).slice(sel.from, sel.to + 1).map(r => r.measureId) }
+    },
+    report(name, err) {
+      console.warn(`tab.editor: plugin ${name} failed`, err)
+      toast(`${name}: ${errText(err)}`)
+    },
+    notify: message => toast(message),
+  })
+  const palette = mountPalette(root.querySelector('.app')!, {
+    list: () => host.commands(),
+    run: id => { void host.runCommand(id) },
+  }, signal)
 
   function render() {
     const score = store.get()
@@ -152,6 +179,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     if (tuningName) tuningSel.value = tuningName
     keySel.value = String(score.keySignature)
     const sel = selectedRange(cursor)
+    const selKey = sel ? `${sel.from}-${sel.to}` : ''
+    if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
@@ -172,7 +201,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     clearTimeout(toastTimer)
     toastTimer = setTimeout(() => el.remove(), TOAST_MS)
   }
-  const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
   /** Replaces the song: history, cursor and selection start over. */
   function load(score: Score, name: string, handle?: FileSystemFileHandle) {
@@ -191,15 +219,24 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   async function openFile() {
     if (!mayDiscard()) return
     let opened
-    try { opened = await files.open() } catch (e) { toast(`Could not open: ${errText(e)}`); return }
+    const importers = host.importers()
+    try { opened = await files.open(importers.flatMap(i => i.extensions)) } catch (e) { toast(`Could not open: ${errText(e)}`); return }
     if (!opened) return
+    const lower = opened.name.toLowerCase()
+    const importer = lower.endsWith('.tabe') ? undefined : importers.find(i => i.extensions.some(x => lower.endsWith(x)))
     let score: Score
-    try { score = parseScore(opened.text) } catch (e) {
-      if (!(e instanceof FormatError)) throw e
-      toast(`Could not open ${opened.name}: ${e.message}`)
+    try {
+      score = importer ? await host.runImporter(importer.id, opened.text) : parseScore(opened.text)
+    } catch (e) {
+      if (!importer && !(e instanceof FormatError)) throw e
+      toast(`Could not open ${opened.name}: ${errText(e)}`)
       return
     }
-    load(score, opened.name, opened.handle)
+    if (!importer) { load(score, opened.name, opened.handle); return }
+    // an imported song is not a .tabe file yet: it gets a .tabe name and counts as unsaved
+    load(score, opened.name.replace(/\.[^.]*$/, '') + '.tabe')
+    dirty = true
+    render()
   }
 
   async function saveFile(asNew: boolean) {
@@ -243,6 +280,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   async function exportAs(op: string | undefined) {
     exportMenu.hidden = true
     if (op === 'print') { window.print(); return }
+    if (op?.startsWith('plugin:')) {
+      const x = host.exporters().find(e => e.id === op.slice('plugin:'.length))
+      const blob = x && await host.runExporter(x.id)
+      if (x && blob) files.download(blob, `${baseName()}${x.extension}`)
+      return
+    }
     if (op !== 'svg' && op !== 'png') return
     const svg = standaloneSvg(store.get())
     try {
@@ -315,6 +358,11 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       if (k === 'c' || k === 'x' || k === 'v') { e.preventDefault(); pending = null; clipboardKey(k); return }
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
+      if (k === 'k') { e.preventDefault(); pending = null; palette.open(); return }
+    }
+    if (ctrl || e.altKey) {
+      const id = host.commandForKey(keyName(e))
+      if (id) { e.preventDefault(); pending = null; void host.runCommand(id); return }
     }
     const handled = runKey({ key: e.key, ctrl, shift: e.shiftKey, alt: e.altKey, time: performance.now() })
     if (handled) e.preventDefault()
@@ -394,6 +442,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     saveNow()
     cursor = collapse(cursor)
     render()
+    host.emit('scoreChanged')
   })
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
@@ -408,5 +457,55 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   }, { signal })
   window.addEventListener('afterprint', () => { printArea.innerHTML = '' }, { signal })
   signal.addEventListener('abort', () => { saveNow.flush(); clearTimeout(toastTimer) })
-  return { store, destroy: () => life.abort() }
+
+  $<HTMLButtonElement>('[data-action="palette"]').addEventListener('click', () => palette.open(), { signal })
+  host.addBuiltinCommand('app.new', 'New song', newSong)
+  host.addBuiltinCommand('app.open', 'Open…', openFile)
+  host.addBuiltinCommand('app.save', 'Save', () => saveFile(false))
+  host.addBuiltinCommand('app.save-as', 'Save as…', () => saveFile(true))
+  host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))
+  host.addBuiltinCommand('app.export-png', 'Export PNG', () => exportAs('png'))
+  host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'))
+
+  const cleanups: (() => void)[] = []
+  signal.addEventListener('abort', () => cleanups.forEach(fn => { try { fn() } catch (e) { console.warn(e) } }))
+  function showPlugins() {
+    const box = $<HTMLElement>('[data-role="panels"]')
+    box.replaceChildren(...host.panels().map(p => {
+      const el = document.createElement('div')
+      el.className = 'plug panel'
+      el.dataset.panel = p.id
+      const h = document.createElement('h4')
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.setAttribute('aria-expanded', 'false')
+      btn.textContent = `▸ ${p.title}`
+      h.append(btn)
+      const body = document.createElement('div')
+      body.className = 'panel-body'
+      body.hidden = true
+      el.append(h, body)
+      let mounted = false
+      btn.addEventListener('click', () => {
+        body.hidden = !body.hidden
+        btn.setAttribute('aria-expanded', String(!body.hidden))
+        btn.textContent = `${body.hidden ? '▸' : '▾'} ${p.title}`
+        if (!body.hidden && !mounted) {
+          mounted = true
+          const cleanup = p.mount(body)
+          if (typeof cleanup === 'function') cleanups.push(cleanup)
+        }
+      }, { signal })
+      return el
+    }))
+    exportMenu.querySelectorAll('[data-op^="plugin:"]').forEach(b => b.remove())
+    for (const x of host.exporters()) {
+      const b = document.createElement('button')
+      b.dataset.op = `plugin:${x.id}`
+      b.textContent = x.title
+      exportMenu.insertBefore(b, exportMenu.querySelector('[data-op="print"]'))
+    }
+  }
+  const ready = host.activate(deps.plugins ?? []).then(() => { if (!signal.aborted) showPlugins() })
+  return { store, destroy: () => life.abort(), ready }
 }
