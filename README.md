@@ -14,18 +14,23 @@ npm run typecheck  # type-check
 npm run build      # production build
 ```
 
-## Desktop app (Windows)
+## Desktop app (Windows, macOS, Linux)
 
-The same app, packaged with [Tauri](https://tauri.app): its own window, native Open/Save dialogs, `.tabe` files open on double-click, and it works offline.
+The same app, packaged with [Tauri](https://tauri.app): its own window, native Open/Save dialogs, `.tabe` files open on double-click, and it works offline. On Windows the title bar is see-through (Acrylic); on macOS the system's window buttons sit in the app's title bar; on Linux the system's window frame is used.
 
-Needs [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools (WebView2 ships with Windows 11).
+**Download:** installers for all three systems are attached to the [Releases](../../releases) page — `.exe` (Windows), `.dmg` (macOS, Apple Silicon and Intel), `.deb` and `.AppImage` (Linux). They are built by GitHub Actions (`.github/workflows/desktop.yml`) when a version tag such as `v0.2.0` is pushed.
+
+The apps are not code-signed yet:
+- **Windows:** SmartScreen may warn about an unknown publisher: *More info → Run anyway*.
+- **macOS:** if macOS says the app is damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
+- **Linux:** make the AppImage executable (`chmod +x tab.editor_*.AppImage`) or install the `.deb`.
+
+**Build it yourself** — needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (Visual Studio C++ Build Tools on Windows, Xcode Command Line Tools on macOS, WebKitGTK on Linux):
 
 ```bash
 npm run desktop:dev    # run the desktop app against the dev server
-npm run desktop:build  # build the installer: src-tauri/target/release/bundle/nsis/*-setup.exe
+npm run desktop:build  # build the installer into src-tauri/target/release/bundle/
 ```
-
-The installer is per user (no admin rights). It is not code-signed, so Windows may warn about an unknown publisher the first time.
 
 ## License
 

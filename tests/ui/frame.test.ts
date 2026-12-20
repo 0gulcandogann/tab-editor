@@ -95,3 +95,21 @@ test('printing leaves out the title bar and lets the song run over several pages
   expect(print).toMatch(/\.frame-body[^{]*{[^}]*overflow:\s*visible/)
   expect(print).toMatch(/html\.desktop body[^{]*{[^}]*overflow:\s*visible/)
 })
+
+test('on macOS the frame leaves room for the system window buttons and draws none of its own', () => {
+  frame?.destroy()
+  document.body.innerHTML = ''
+  const root = document.createElement('div')
+  document.body.append(root)
+  frame = mountFrame(root, fakeWindow().win, 'macos')
+  expect(root.querySelectorAll('[data-win]').length).toBe(0)
+  expect((root.querySelector('.frame') as HTMLElement).dataset.platform).toBe('macos')
+  expect(document.documentElement.dataset.platform).toBe('macos')
+  expect(root.querySelector('.titlebar')!.hasAttribute('data-tauri-drag-region')).toBe(true)
+})
+
+test('on Windows the frame draws its own window buttons', () => {
+  const { root } = mount(fakeWindow().win)
+  expect(root.querySelectorAll('[data-win]').length).toBe(3)
+  expect((root.querySelector('.frame') as HTMLElement).dataset.platform).toBe('windows')
+})

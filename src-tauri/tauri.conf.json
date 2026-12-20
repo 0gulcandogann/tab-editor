@@ -16,15 +16,7 @@
         "width": 1280,
         "height": 800,
         "minWidth": 900,
-        "minHeight": 600,
-        "decorations": false,
-        "transparent": true,
-        "shadow": true,
-        "windowEffects": {
-          "effects": [
-            "acrylic"
-          ]
-        }
+        "minHeight": 600
       }
     ],
     "security": {
@@ -34,9 +26,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
+    "targets": "all",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -59,6 +49,7 @@
       "nsis": {
         "installMode": "currentUser"
       }
-    }
+    },
+    "category": "Music"
   }
 }

@@ -33,38 +33,44 @@ const ICON = {
 }
 const MARK = `<img class="tb-mark" src="${markUrl}" alt="" draggable="false">`
 
-export function mountFrame(root: HTMLElement, win: WindowControls): Frame {
+/**
+ * On Windows the frame draws its own window buttons over the frosted backdrop. On macOS the system's
+ * own buttons (red, yellow, green) sit on the left of the title bar, so the frame draws none.
+ */
+export function mountFrame(root: HTMLElement, win: WindowControls, platform: 'windows' | 'macos' = 'windows'): Frame {
   const doc = root.ownerDocument
   const html = doc.documentElement
   const view = doc.defaultView ?? window
   html.classList.add('desktop')
+  html.dataset.platform = platform
+  const mac = platform === 'macos'
   root.innerHTML = `
-  <div class="frame" data-max="false">
+  <div class="frame" data-max="false" data-platform="${platform}">
     <header class="titlebar" data-tauri-drag-region>
-      ${MARK}
+      ${mac ? '' : MARK}
       <span class="tb-title" data-tauri-drag-region>tab.editor</span>
-      <div class="tb-controls">
+      ${mac ? '' : `<div class="tb-controls">
         <button class="tb-btn" data-win="minimize" aria-label="Minimize" title="Minimize" tabindex="-1">${ICON.minimize}</button>
         <button class="tb-btn" data-win="maximize" aria-label="Maximize" title="Maximize" tabindex="-1">${ICON.maximize}</button>
         <button class="tb-btn close" data-win="close" aria-label="Close" title="Close" tabindex="-1">${ICON.close}</button>
-      </div>
+      </div>`}
     </header>
     <div class="frame-body"></div>
   </div>`
   const frame = root.querySelector<HTMLElement>('.frame')!
   const title = root.querySelector<HTMLElement>('.tb-title')!
   const content = root.querySelector<HTMLElement>('.frame-body')!
-  const controls = root.querySelector<HTMLElement>('.tb-controls')!
-  const maxBtn = root.querySelector<HTMLButtonElement>('[data-win="maximize"]')!
+  const controls = root.querySelector<HTMLElement>('.tb-controls')
+  const maxBtn = root.querySelector<HTMLButtonElement>('[data-win="maximize"]')
 
-  controls.addEventListener('click', e => {
+  controls?.addEventListener('click', e => {
     const btn = (e.target as Element).closest<HTMLElement>('[data-win]')
     if (btn?.dataset.win === 'minimize') win.minimize()
     else if (btn?.dataset.win === 'maximize') win.toggleMaximize()
     else if (btn?.dataset.win === 'close') win.close()
   })
   // the buttons never take the keyboard away from the editor
-  controls.addEventListener('mousedown', e => e.preventDefault())
+  controls?.addEventListener('mousedown', e => e.preventDefault())
 
   let alive = true
   const syncMax = async () => {
@@ -72,7 +78,7 @@ export function mountFrame(root: HTMLElement, win: WindowControls): Frame {
     if (!alive) return
     frame.dataset.max = String(max)
     const label = max ? 'Restore' : 'Maximize'
-    if (maxBtn.getAttribute('aria-label') !== label) {
+    if (maxBtn && maxBtn.getAttribute('aria-label') !== label) {
       maxBtn.setAttribute('aria-label', label)
       maxBtn.title = label
       maxBtn.innerHTML = max ? ICON.restore : ICON.maximize
@@ -112,6 +118,7 @@ export function mountFrame(root: HTMLElement, win: WindowControls): Frame {
       view.removeEventListener('blur', onBlur)
       view.removeEventListener('focus', onFocus)
       html.classList.remove('desktop')
+      delete html.dataset.platform
     },
   }
 }

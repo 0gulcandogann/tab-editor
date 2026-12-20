@@ -1,6 +1,7 @@
 /* The desktop window frame (desktop app only): a plain frosted, see-through title bar over the
    Windows backdrop, with flat Windows-style window buttons. The app itself is unchanged below it. */
-html.desktop, html.desktop body { background: transparent; }
+/* only the Windows window is see-through (Acrylic); macOS and Linux windows are opaque */
+html.desktop[data-platform="windows"], html.desktop[data-platform="windows"] body { background: transparent; }
 html.desktop body { overflow: hidden; }
 html.desktop #app { height: 100%; }
 
@@ -66,6 +67,10 @@ html.desktop #app { height: 100%; }
   border-top: 1px solid var(--ink-15);
 }
 .frame-body > .app { flex: 1; min-height: 0; height: auto; }
+
+/* macOS: the system's red, yellow and green buttons sit on the left of a 28px title bar */
+.frame[data-platform="macos"] { background: var(--panel); }
+.frame[data-platform="macos"] .titlebar { height: 28px; padding-left: 80px; }
 
 /* printing: no window frame, and the song runs over as many pages as it needs */
 @media print {

@@ -2,7 +2,12 @@
 //! this side only reads and writes files and tells the app which file it was started with.
 
 use std::fs;
+use std::sync::Mutex;
 use tauri::{Emitter, Manager};
+
+/// A file macOS asked the app to open before the page could listen for it.
+#[derive(Default)]
+struct PendingOpen(Mutex<Option<String>>);
 
 /// The first argument that is a `.tabe` file (Explorer passes the double-clicked file's path).
 fn pick_tabe<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
@@ -26,14 +31,18 @@ fn write_bytes(path: String, bytes: Vec<u8>) -> Result<(), String> {
     fs::write(&path, bytes).map_err(|e| e.to_string())
 }
 
+/// The file the app was started with: on Windows and Linux the first `.tabe` argument,
+/// on macOS the file Finder asked it to open.
 #[tauri::command]
-fn initial_file() -> Option<String> {
-    pick_tabe(std::env::args())
+fn initial_file(pending: tauri::State<PendingOpen>) -> Option<String> {
+    let opened = pending.0.lock().ok().and_then(|mut p| p.take());
+    opened.or_else(|| pick_tabe(std::env::args()))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(PendingOpen::default())
         // one window: a .tabe double-clicked while the app is open goes to it instead of a second copy,
         // which would share (and overwrite) the same autosave
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -47,8 +56,25 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![read_text, write_text, write_bytes, initial_file])
-        .run(tauri::generate_context!())
-        .expect("error while running tab.editor");
+        .build(tauri::generate_context!())
+        .expect("error while starting tab.editor");
+    app.run(|_app, _event| {
+        // macOS hands double-clicked files to a running app as an event, not as arguments
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = &_event {
+            let path = urls
+                .iter()
+                .filter_map(|u| u.to_file_path().ok())
+                .map(|p| p.to_string_lossy().into_owned())
+                .find(|p| p.to_lowercase().ends_with(".tabe"));
+            if let Some(path) = path {
+                if let Ok(mut pending) = _app.state::<PendingOpen>().0.lock() {
+                    *pending = Some(path.clone());
+                }
+                let _ = _app.emit("open-file", path);
+            }
+        }
+    });
 }
 
 #[cfg(test)]
