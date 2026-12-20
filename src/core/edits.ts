@@ -277,6 +277,12 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const sec = sectionOf(s, edit.sectionId)
       const at = clampIndex(edit.at, sec.measureIds.length)
       const sectionMeter = at === 0 && sec.measureIds.length > 0 ? sectionMeterAt(s, sec, 0) : null
+      // the bars after the paste keep the meter they play in
+      const nextId = sec.measureIds[at]
+      if (nextId) {
+        const next = measureOf(s, nextId)
+        if (!next.timeSignature) next.timeSignature = sectionMeterAt(s, sec, at)
+      }
       const copies = edit.measures.map((src, i) => {
         const id = `${edit.pasteId}.${i}`
         assertNewIds(s, { measure: id })
@@ -321,11 +327,12 @@ export function applyEdit(score: Score, edit: Edit): Score {
         if (p.sectionId !== sec.id) return [p]
         const out: Placement[] = []
         if (from > 0) out.push(p)
-        out.push({ id: from > 0 ? `${p.id}.g` : p.id, sectionId: edit.newSectionId, repeat: 1 })
-        if (hasRest) out.push({ id: `${p.id}.r`, sectionId: edit.restSectionId, repeat: 1 })
+        // ids derive from the new (fresh) section ids, so splitting again never collides
+        out.push({ id: from > 0 ? `${p.id}.${edit.newSectionId}` : p.id, sectionId: edit.newSectionId, repeat: 1 })
+        if (hasRest) out.push({ id: `${p.id}.${edit.restSectionId}`, sectionId: edit.restSectionId, repeat: 1 })
         return out
       })
-      if (s.songOrder.filter((p, i, a) => a.findIndex(q => q.id === p.id) !== i).length) throw new Error('placement id collision')
+      if (s.songOrder.filter((p, i, a) => a.findIndex(q => q.id === p.id) !== i).length) throw new RangeError('placement id collision')
       if (from > 0) sec.measureIds = ids.slice(0, from)
       else s.sections = s.sections.filter(x => x !== sec)
       break

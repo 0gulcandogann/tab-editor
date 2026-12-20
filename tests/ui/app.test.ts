@@ -254,3 +254,18 @@ test('undo that removes measures drops an invalid selection', () => {
   expect(root.querySelector('.status .pos')!.textContent).not.toContain('selected')
   expect(barCount(root)).toBeGreaterThan(0)
 })
+
+test('undo/redo and a sidebar jump clear the selection', () => {
+  const { root } = mount()
+  typeBars(3)
+  const pos = () => root.querySelector('.status .pos')!.textContent
+  ctrlKey('a')
+  ctrlKey('z')
+  expect(pos()).not.toContain('selected')
+  ctrlKey('a')
+  ctrlKey('y')
+  expect(pos()).not.toContain('selected')
+  ctrlKey('a')
+  ;(root.querySelector('.sec .sec-name') as HTMLElement).click()
+  expect(pos()).not.toContain('selected')
+})

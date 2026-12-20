@@ -82,7 +82,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
     store,
     getCursorRef: () => cursor.ref,
-    jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...cursor, ref, beat: keepBeat ? cursor.beat : 0 }; render() },
+    jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...collapse(cursor), ref, beat: keepBeat ? cursor.beat : 0 }; render() },
     signal,
   })
 
@@ -225,7 +225,9 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     tuningSel.blur()
   }, { signal })
 
-  const unsubscribe = store.subscribe(render)
+  // every score change clears the selection: its refs are indices into the old reading order
+  // (keys that edit already return a collapsed cursor; this covers undo, redo and the sidebar)
+  const unsubscribe = store.subscribe(() => { cursor = collapse(cursor); render() })
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
   render()

@@ -85,3 +85,9 @@ test('nextSectionName skips names in use', () => {
   s = applyEdit(s, { type: 'renameSection', sectionId: s.sections[0]!.id, name: 'Section 2' })
   expect(nextSectionName(s)).toBe('Section 3')
 })
+
+test('copySelection pins the meter a bar was written in on the first copied bar', () => {
+  let s = riff(3)
+  s = applyEdit(s, { type: 'setTimeSignature', measureId: 'A1', timeSignature: { num: 7, den: 8 } })
+  expect(copySelection(s, cur(2, 2))[0]!.timeSignature).toEqual({ num: 7, den: 8 })
+})

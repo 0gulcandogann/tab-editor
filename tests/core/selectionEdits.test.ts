@@ -59,7 +59,7 @@ test('splitSection in the middle: before/new/rest sections and placements, names
   const sec = s.sections[0]!.id, p = s.songOrder[0]!.id
   s = apply(s, { type: 'splitSection', sectionId: sec, from: 1, to: 2, newSectionId: 'G', restSectionId: 'R', name: 'Section 2' })
   expect(s.sections.map(x => [x.id, x.name, x.measureIds.length])).toEqual([[sec, 'Riff 1', 1], ['G', 'Section 2', 2], ['R', 'Riff 1 (2)', 1]])
-  expect(s.songOrder.map(x => [x.id, x.sectionId])).toEqual([[p, sec], [`${p}.g`, 'G'], [`${p}.r`, 'R']])
+  expect(s.songOrder.map(x => [x.id, x.sectionId])).toEqual([[p, sec], [`${p}.G`, 'G'], [`${p}.R`, 'R']])
   expect(frets(s)).toEqual([0, 1, 2, 3])
   expect(meters(s)).toEqual(['4/4', '4/4', '4/4', '4/4'])
   expect(s.measures.find(m => m.id === 'A1')!.timeSignature).toEqual({ num: 4, den: 4 })
@@ -84,7 +84,7 @@ test('splitSection from 0 reuses the placement id for the new section', () => {
   let s = riff(3)
   const sec = s.sections[0]!.id, p = s.songOrder[0]!.id
   s = apply(s, { type: 'splitSection', sectionId: sec, from: 0, to: 0, newSectionId: 'G', restSectionId: 'R', name: 'X' })
-  expect(s.songOrder.map(x => [x.id, x.sectionId])).toEqual([[p, 'G'], [`${p}.r`, 'R']])
+  expect(s.songOrder.map(x => [x.id, x.sectionId])).toEqual([[p, 'G'], [`${p}.R`, 'R']])
   expect(s.sections.find(x => x.id === sec)).toBeUndefined()
   expect(frets(s)).toEqual([0, 1, 2])
 })
@@ -96,4 +96,24 @@ test('splitSection refuses the whole section and repeated placements', () => {
   const r = apply(s, { type: 'setRepeat', placementId: s.songOrder[0]!.id, repeat: 2 })
   expect(() => apply(r, { type: 'splitSection', sectionId: sec, from: 1, to: 1, newSectionId: 'G', restSectionId: 'R', name: 'X' })).toThrow(RangeError)
   expect(() => apply(s, { type: 'splitSection', sectionId: sec, from: 1, to: 5, newSectionId: 'G', restSectionId: 'R', name: 'X' })).toThrow(RangeError)
+})
+
+test('a paste never re-meters the bars after it, and pasted bars keep the meter they were written in', () => {
+  // 3/4 section B0..B2, paste a 4/4 bar after B0
+  let s = riff(3)
+  s = apply(s, { type: 'setTimeSignature', measureId: s.measures[0]!.id, timeSignature: { num: 3, den: 4 } })
+  const four = structuredClone(s.measures[0]!)
+  four.timeSignature = { num: 4, den: 4 }
+  s = apply(s, { type: 'insertMeasures', sectionId: s.sections[0]!.id, at: 1, pasteId: 'P', measures: [four] })
+  expect(meters(s)).toEqual(['3/4', '4/4', '3/4', '3/4'])
+})
+
+test('splitting twice in a row never collides', () => {
+  let s = riff(4)
+  const sec = s.sections[0]!.id
+  s = apply(s, { type: 'splitSection', sectionId: sec, from: 0, to: 1, newSectionId: 'G1', restSectionId: 'R1', name: 'X' })
+  s = apply(s, { type: 'splitSection', sectionId: 'G1', from: 0, to: 0, newSectionId: 'G2', restSectionId: 'R2', name: 'Y' })
+  s = apply(s, { type: 'splitSection', sectionId: 'R1', from: 1, to: 1, newSectionId: 'G3', restSectionId: 'R3', name: 'Z' })
+  expect(frets(s)).toEqual([0, 1, 2, 3])
+  expect(new Set(s.songOrder.map(p => p.id)).size).toBe(s.songOrder.length)
 })

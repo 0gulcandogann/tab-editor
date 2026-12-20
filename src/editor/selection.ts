@@ -1,6 +1,6 @@
 import { applyEdit, type Edit } from '../core/edits'
 import type { Measure, Score } from '../core/model'
-import { readingOrder } from '../core/order'
+import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from './cursor'
 
 /** The selected measure range in reading order (inclusive), or null without an anchor. */
@@ -34,7 +34,10 @@ function selectedIds(score: Score, c: Cursor): string[] {
 export function copySelection(score: Score, c: Cursor): Measure[] {
   const r = selectedRange(c)
   if (!r) return []
-  return readingOrder(score).slice(r.from, r.to + 1).map(x => structuredClone(score.measures.find(m => m.id === x.measureId)!))
+  const clip = readingOrder(score).slice(r.from, r.to + 1).map(x => structuredClone(score.measures.find(m => m.id === x.measureId)!))
+  // the first bar carries the meter it was written in, so a paste plays it the same way
+  if (clip[0] && !clip[0].timeSignature) clip[0].timeSignature = effectiveTimeSig(score, r.from)
+  return clip
 }
 
 /** Deletes each id once; a section that would lose every measure keeps its first one, cleared. */
@@ -98,7 +101,9 @@ export function makeSectionEdits(score: Score, c: Cursor, ids: { newSectionId: s
   const from = sec.measureIds.indexOf(a.measureId), to = sec.measureIds.indexOf(b.measureId)
   if (from === 0 && to === sec.measureIds.length - 1) return null
   const edit: Edit = { type: 'splitSection', sectionId: sec.id, from, to, ...ids, name }
-  const pid = from > 0 ? `${a.placementId}.g` : a.placementId
-  const ref = readingOrder(applyEdit(score, edit)).findIndex(x => x.placementId === pid)
+  const pid = from > 0 ? `${a.placementId}.${ids.newSectionId}` : a.placementId
+  let after: Score
+  try { after = applyEdit(score, edit) } catch (err) { if (err instanceof RangeError) return null; throw err }
+  const ref = readingOrder(after).findIndex(x => x.placementId === pid)
   return { edits: [edit], cursor: { ...collapse(c), ref, beat: 0 } }
 }
