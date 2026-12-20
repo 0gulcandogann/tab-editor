@@ -10,6 +10,8 @@ export interface Store {
    * With mergeWithPrevious, the result replaces the last entry (e.g. the second digit of fret 12).
    */
   apply(edits: Edit[], opts?: { mergeWithPrevious?: boolean }): void
+  /** Replaces the score (opening a file, a new song) and clears undo and redo. */
+  reset(score: Score): void
   undo(): void
   redo(): void
   canUndo(): boolean
@@ -35,6 +37,12 @@ export function createStore(initial: Score): Store {
       }
       future = []
       current = next
+      emit()
+    },
+    reset(score) {
+      past.length = 0
+      future = []
+      current = score
       emit()
     },
     undo() {

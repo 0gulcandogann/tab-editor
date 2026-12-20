@@ -83,3 +83,17 @@ test('store: history is capped at 500 entries', () => {
   while (st.canUndo()) { st.undo(); n++ }
   expect(n).toBe(500)
 })
+
+test('store.reset replaces the score and clears undo and redo', () => {
+  const { s, e } = fixture()
+  const st = createStore(s)
+  st.apply([e(1)]); st.apply([e(2)]); st.undo()
+  let emitted = 0
+  st.subscribe(() => emitted++)
+  const fresh = createScore()
+  st.reset(fresh)
+  expect(st.get()).toBe(fresh)
+  expect(st.canUndo()).toBe(false)
+  expect(st.canRedo()).toBe(false)
+  expect(emitted).toBe(1)
+})
