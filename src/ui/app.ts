@@ -526,6 +526,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))
   host.addBuiltinCommand('app.export-png', 'Export PNG', () => exportAs('png'))
   host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'))
+  if (deps.ai) { const ai = deps.ai; host.addBuiltinCommand('app.ai-settings', 'AI settings…', () => ai.openSettings()) }
 
   const cleanups: (() => void)[] = []
   signal.addEventListener('abort', () => cleanups.forEach(fn => { try { fn() } catch (e) { console.warn(e) } }))

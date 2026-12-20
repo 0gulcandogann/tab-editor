@@ -27,9 +27,11 @@ if (root) {
     // the desktop app (Tauri): native dialogs, window title, and the file it was started with
     const { desktop, bridge, frame, hooks } = await shell
     const memory = desktop.fileMemory(localStorage)
+    const [{ desktopAi }, { openAiSettings }, invoke] = await Promise.all([import('./io/ai'), import('./ui/aiSettings'), desktop.rawInvoke()])
+    const ai = desktopAi(invoke, localStorage, () => openAiSettings(document.body, { invoke, storage: localStorage }))
     const app = mountApp(frame?.content ?? root, {
       ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
-      lastFile: memory.last(), onFileState: state => memory.remember(state),
+      lastFile: memory.last(), onFileState: state => memory.remember(state), ai,
       desktop: { ...hooks, setTitle: title => { frame?.setTitle(title); hooks.setTitle(title) } },
     })
     await app.ready

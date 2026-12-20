@@ -161,3 +161,15 @@ svg.tab { display: block; font-family: var(--mono); }
   .t-cur { fill: var(--paper); }
   .t-curtxt { fill: var(--ink); }
 }
+
+/* AI settings (desktop app) */
+.ai-settings { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(0 0 0 / 0.28); }
+.ai-box { width: min(520px, 92vw); border: 1px solid var(--ink-15); border-radius: 10px; background: var(--paper); color: var(--ink); padding: 16px 18px; box-shadow: 0 16px 48px rgb(0 0 0 / 0.25); font: 13px var(--sans); }
+.ai-box h3 { margin: 0 0 12px; font: 500 14px var(--mono); }
+.ai-box fieldset { border: 0; padding: 0; margin: 0 0 10px; display: flex; gap: 16px; flex-wrap: wrap; }
+.ai-box legend { font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--ink-40); margin-bottom: 6px; padding: 0; }
+.ai-box small { color: var(--ink-60); }
+.ai-line { margin: 6px 0; color: var(--ink-70); font-size: 12.5px; }
+.ai-note { margin: 12px 0; color: var(--ink-60); font-size: 12px; }
+.ai-row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+.ai-row input[type="password"], .ai-row input[type="text"] { flex: 1; font: 12.5px var(--mono); padding: 5px 8px; border: 1px solid var(--ink-25); border-radius: 6px; background: transparent; color: var(--ink); }

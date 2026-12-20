@@ -147,3 +147,9 @@ export async function onOpenRequest(fn: (path: string) => void): Promise<void> {
   const { listen } = await import('@tauri-apps/api/event')
   await listen<string>('open-file', e => fn(e.payload))
 }
+
+/** Tauri's invoke, for the AI service commands. */
+export async function rawInvoke(): Promise<import('./ai').Invoke> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke as import('./ai').Invoke
+}
