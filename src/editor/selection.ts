@@ -67,7 +67,7 @@ export function deleteSelectionEdits(score: Score, c: Cursor): { edits: Edit[]; 
   return { edits, cursor: { ...collapse(c), ref, beat: 0 } }
 }
 
-/** Pastes `clip` after the cursor's measure, or in place of the selection. Null for an empty clip. */
+/** Pastes `clip` after the cursor's measure, or in place of the selection; the cursor goes to the last pasted measure. Null for an empty clip. */
 export function pasteEdits(score: Score, c: Cursor, clip: Measure[], pasteId: string): { edits: Edit[]; cursor: Cursor } | null {
   if (clip.length === 0) return null
   const refs = readingOrder(score)
@@ -81,7 +81,8 @@ export function pasteEdits(score: Score, c: Cursor, clip: Measure[], pasteId: st
   // insert first, so a fully selected section is never left empty
   if (range) edits.push(...deleteMeasuresEdits(applyEdit(score, insert), new Set(selectedIds(score, c))))
   const after = edits.reduce(applyEdit, score)
-  const ref = readingOrder(after).findIndex(r => r.placementId === start.placementId && r.measureId === `${pasteId}.0`)
+  // the cursor ends on the last pasted measure, so pasting again continues after it
+  const ref = readingOrder(after).findIndex(r => r.placementId === start.placementId && r.measureId === `${pasteId}.${clip.length - 1}`)
   return { edits, cursor: { ...collapse(c), ref: Math.max(0, ref), beat: 0 } }
 }
 

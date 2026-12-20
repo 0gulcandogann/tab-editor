@@ -63,6 +63,8 @@ test('pasteEdits inserts after the cursor; with a selection it replaces it', () 
   expect(frets(apply(s1, b.edits))).toEqual([0, 1, 1])
   expect(b.cursor.ref).toBe(2)
   expect(pasteEdits(s, cur(0), [], 'P3')).toBeNull()
+  // a two-bar clip leaves the cursor on its last bar
+  expect(pasteEdits(s, cur(0), copySelection(s, cur(1, 0)), 'P4')!.cursor.ref).toBe(2)
 })
 
 test('makeSectionEdits: null across placements or for the whole section; splits otherwise and moves the cursor', () => {

@@ -193,3 +193,64 @@ test('toolbar button does the same as its key', () => {
   ;(root.querySelector('[data-key="-"]') as HTMLButtonElement).click()
   expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.duration.value).toBe(8)
 })
+
+const ctrlKey = (k: string) => press(k, { ctrlKey: true })
+const barCount = (root: HTMLElement) => root.querySelectorAll('svg.tab .t-bar').length
+function typeBars(n: number) {
+  // n bars with fret i+1 on the first beat
+  for (let i = 0; i < n; i++) {
+    if (i > 0) ctrlKey('Enter')
+    press(String(i + 1))
+  }
+}
+const firstFrets = (root: HTMLElement) => [...root.querySelectorAll('svg.tab .t-num, svg.tab .t-curtxt')].map(e => e.textContent)
+
+test('Ctrl+C then Ctrl+V pastes the bars after the cursor; paste twice works', () => {
+  const { root } = mount()
+  typeBars(2)
+  ctrlKey('ArrowLeft')
+  press('ArrowRight', { shiftKey: true })
+  ctrlKey('c')
+  ctrlKey('ArrowRight')
+  ctrlKey('v')
+  ctrlKey('v')
+  expect(firstFrets(root)).toEqual(['1', '2', '1', '2', '1', '2'])
+  expect(root.querySelector('.status .pos')!.textContent).toMatch(/^bar 6 ·/)
+})
+
+test('Ctrl+X removes the bars and Ctrl+V puts them back elsewhere; one undo per action', () => {
+  const { root } = mount()
+  typeBars(3)
+  ctrlKey('ArrowLeft'); ctrlKey('ArrowLeft') // bar 1
+  ctrlKey('x')
+  expect(firstFrets(root)).toEqual(['1', '2', '3']) // nothing selected → no-op
+  press('ArrowRight', { shiftKey: true }); press('ArrowLeft', { shiftKey: true }) // bar 1 alone
+  ctrlKey('x')
+  expect(firstFrets(root)).toEqual(['2', '3'])
+  ctrlKey('ArrowRight')
+  ctrlKey('v')
+  expect(firstFrets(root)).toEqual(['2', '3', '1'])
+  ctrlKey('z')
+  expect(firstFrets(root)).toEqual(['2', '3'])
+  ctrlKey('z')
+  expect(firstFrets(root)).toEqual(['1', '2', '3'])
+})
+
+test('status shows "3 bars selected"', () => {
+  const { root } = mount()
+  typeBars(3)
+  ctrlKey('a')
+  expect(root.querySelector('.status .pos')!.textContent).toContain('3 bars selected')
+  press('Escape')
+  expect(root.querySelector('.status .pos')!.textContent).not.toContain('selected')
+})
+
+test('undo that removes measures drops an invalid selection', () => {
+  const { root } = mount()
+  typeBars(3)
+  press('ArrowLeft', { shiftKey: true }) // anchor bar 3, cursor bar 2
+  expect(root.querySelector('.status .pos')!.textContent).toContain('2 bars selected')
+  for (let i = 0; i < 10; i++) ctrlKey('z') // back to one bar: the anchor points past it
+  expect(root.querySelector('.status .pos')!.textContent).not.toContain('selected')
+  expect(barCount(root)).toBeGreaterThan(0)
+})

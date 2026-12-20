@@ -1,6 +1,7 @@
 import type { Beat, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
+import { selectedRange } from '../editor/selection'
 import { measureAccidentals, type Accidental } from '../notation/accidentals'
 import { beamGroups } from '../notation/beaming'
 import { beatGeometry, NOTATION, stepY, type BeatGeom } from '../notation/geometry'
@@ -53,7 +54,11 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       out += `<text class="n-acc n-keysig" x="${TAB.clefWidth - 8 + i * 8 + 6}" y="${r(yOf(s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
     })
 
-    // cursor column first so it sits under the notes
+    // selection and cursor column first so they sit under the notes
+    const sel = cursor && selectedRange(cursor)
+    if (sel) for (const m of sys.measures) {
+      if (m.ref >= sel.from && m.ref <= sel.to) out += `<rect class="s-sel" x="${r(m.x)}" y="${top - 14}" width="${r(m.width)}" height="${STAFF_H + 28}"/>`
+    }
     if (cursor) {
       const bb = sys.beats.find(b => b.ref === cursor.ref && b.beat === cursor.beat)
       if (bb) out += `<rect class="n-cursor" x="${r(bb.x - 12)}" y="${top - 14}" width="24" height="${STAFF_H + 28}" rx="4"/>`

@@ -1,6 +1,7 @@
 import type { Beat, Note, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
+import { selectedRange } from '../editor/selection'
 import { renderNotationSvg } from './notationSvg'
 import { placementMarks } from './sectionMarks'
 import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
@@ -52,8 +53,10 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
     const startX = sys.measures[0]?.x ?? TAB.clefWidth
     out += `<line class="t-bar" x1="${startX}" x2="${startX}" y1="${top}" y2="${top + lastY}"/>`
 
+    const sel = cursor && selectedRange(cursor)
     for (const m of sys.measures) {
       const right = m.x + m.width
+      if (sel && m.ref >= sel.from && m.ref <= sel.to) out += `<rect class="s-sel" x="${m.x}" y="${top - 8}" width="${m.width}" height="${lastY + 16}"/>`
       if (m.fill !== 'full') out += `<rect class="t-${m.fill}" x="${m.x}" y="${top}" width="${m.width}" height="${lastY}"/>`
       out += `<line class="t-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + lastY}"/>`
       out += placementMarks(m, top, top + lastY, [top + lastY / 2 - TAB.stringGap, top + lastY / 2 + TAB.stringGap], m.ref === refs.length - 1)

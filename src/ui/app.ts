@@ -1,5 +1,6 @@
+import { collapse, copySelection, deleteSelectionEdits, pasteEdits, selectedRange } from '../editor/selection'
 import { createStore, type Store } from '../core/store'
-import { createScore } from '../core/model'
+import { createScore, newId, type Measure } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
@@ -89,6 +90,8 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     const score = store.get()
     const refs = readingOrder(score)
     cursor = { ...cursor, ref: Math.max(0, Math.min(cursor.ref, refs.length - 1)) }
+    // a selection whose anchor no longer exists (after undo, say) is dropped
+    if (cursor.anchor !== undefined && cursor.anchor > refs.length - 1) cursor = collapse(cursor)
     const curRef = refs[cursor.ref]
     const curBeats = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats.length ?? 1
     cursor = { ...cursor, beat: Math.max(0, Math.min(cursor.beat, curBeats - 1)), string: Math.max(0, Math.min(cursor.string, score.tuning.length - 1)) }
@@ -110,8 +113,31 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
     if (tuningName) tuningSel.value = tuningName
     keySel.value = String(score.keySignature)
-    $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}`
+    const sel = selectedRange(cursor)
+    $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
+      (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
+  }
+
+  /** Measures copied with Ctrl+C / Ctrl+X, kept inside the app. */
+  let clipboard: Measure[] = []
+  function clipboardKey(k: 'c' | 'x' | 'v') {
+    const score = store.get()
+    if (k === 'v') {
+      const r = pasteEdits(score, cursor, clipboard, newId())
+      if (!r) return
+      try { store.apply(r.edits) } catch (err) { if (err instanceof RangeError) return; throw err }
+      cursor = r.cursor
+      render()
+      return
+    }
+    if (!selectedRange(cursor)) return
+    clipboard = copySelection(score, cursor)
+    if (k === 'c') return
+    const r = deleteSelectionEdits(score, cursor)
+    try { store.apply(r.edits) } catch (err) { if (err instanceof RangeError) return; throw err }
+    cursor = r.cursor
+    render()
   }
 
   function runKey(k: KeyInput): boolean {
@@ -132,6 +158,7 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
       const k = e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); pending = null; store.undo(); return }
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); pending = null; store.redo(); return }
+      if (k === 'c' || k === 'x' || k === 'v') { e.preventDefault(); pending = null; clipboardKey(k); return }
     }
     const handled = runKey({ key: e.key, ctrl, shift: e.shiftKey, alt: e.altKey, time: performance.now() })
     if (handled) e.preventDefault()
