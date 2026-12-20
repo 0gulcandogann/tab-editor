@@ -1,4 +1,4 @@
-import { desktopFileIO, isDesktop, type TauriBridge } from '../../src/io/desktop'
+import { desktopFileIO, initialFile, isDesktop, type TauriBridge } from '../../src/io/desktop'
 
 function fakeBridge(opts: { open?: string | null; save?: string | null; files?: Record<string, string>; failWrite?: string } = {}) {
   const written: Record<string, unknown> = {}
@@ -76,4 +76,15 @@ test('download asks for a path with the file extension and writes the bytes', as
 test('isDesktop is false in the browser and true inside Tauri', () => {
   expect(isDesktop({} as Window)).toBe(false)
   expect(isDesktop({ __TAURI_INTERNALS__: {} } as unknown as Window)).toBe(true)
+})
+
+test('initialFile reads the start-up path; no path gives null; a read error rejects with the name', async () => {
+  const withFile = fakeBridge({ files: { 'C:\\songs\\riff.tabe': 'TEXT' } })
+  ;(withFile.bridge.invoke as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => 'C:\\songs\\riff.tabe')
+  expect(await initialFile(withFile.bridge)).toEqual({ name: 'riff.tabe', text: 'TEXT', handle: { path: 'C:\\songs\\riff.tabe' } })
+  const none = fakeBridge()
+  expect(await initialFile(none.bridge)).toBeNull()
+  const gone = fakeBridge()
+  ;(gone.bridge.invoke as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => 'C:\\gone.tabe')
+  await expect(initialFile(gone.bridge)).rejects.toThrow(/^Could not open gone\.tabe: .*cannot find/)
 })

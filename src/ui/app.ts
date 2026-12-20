@@ -42,6 +42,13 @@ const DURATION_NAMES: Record<number, string> = { 1: '1/1', 2: '1/2', 4: '1/4', 8
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+/** What the desktop app adds: the window title and a say in closing the window. */
+export interface DesktopHooks {
+  setTitle(title: string): void
+  /** fn returns false to keep the window open */
+  onCloseRequested(fn: () => boolean | Promise<boolean>): void
+}
+
 export interface AppDeps {
   /** the song to start with (the restored autosave); a new song by default */
   initial?: Score
@@ -52,13 +59,26 @@ export interface AppDeps {
   notice?: string
   /** plugins to activate (main.ts passes the built-in ones) */
   plugins?: Plugin[]
+  /** only in the desktop app */
+  desktop?: DesktopHooks
+}
+
+export interface App {
+  store: Store
+  destroy(): void
+  /** resolves when the plugins have started */
+  ready: Promise<void>
+  /** opens a song's text as if it was picked with Open… (a .tabe, or a file a plugin imports) */
+  openText(name: string, text: string, handle?: FileRef): Promise<void>
+  /** shows a short message */
+  notify(message: string): void
 }
 
 export const UNTITLED = 'untitled.tabe'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
-export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store; destroy(): void; ready: Promise<void> } {
+export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const life = new AbortController()
   const signal = life.signal
   const store = createStore(deps.initial ?? createScore())
@@ -133,6 +153,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
 
   // ---- plugins ----
   let lastSelKey = ''
+  let lastTitle = ''
   const host = createPluginHost({
     store,
     getSelection() {
@@ -183,6 +204,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
     fileBtn.textContent = fileName + (dirty ? ' •' : '')
+    const title = `${fileName}${dirty ? ' •' : ''} — tab.editor`
+    if (deps.desktop && title !== lastTitle) { lastTitle = title; deps.desktop.setTitle(title) }
     // tell plugins only once the page shows the new selection
     const selKey = sel ? `${sel.from}-${sel.to}` : ''
     if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
@@ -220,9 +243,14 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
   async function openFile() {
     if (!mayDiscard()) return
     let opened
-    const importers = host.importers()
-    try { opened = await files.open(importers.flatMap(i => i.extensions)) } catch (e) { toast(`Could not open: ${errText(e)}`); return }
+    try { opened = await files.open(host.importers().flatMap(i => i.extensions)) } catch (e) { toast(`Could not open: ${errText(e)}`); return }
     if (!opened) return
+    await openText(opened.name, opened.text, opened.handle)
+  }
+
+  async function openText(name: string, text: string, handle?: FileRef) {
+    const opened = { name, text, handle }
+    const importers = host.importers()
     const lower = opened.name.toLowerCase()
     const importer = lower.endsWith('.tabe') ? undefined : importers.find(i => i.extensions.some(x => lower.endsWith(x)))
     let score: Score
@@ -514,5 +542,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store;
     }
   }
   const ready = host.activate(deps.plugins ?? [], () => { if (!signal.aborted) showPlugins() })
-  return { store, destroy: () => life.abort(), ready }
+  deps.desktop?.onCloseRequested(() => signal.aborted || mayDiscard())
+  return { store, destroy: () => life.abort(), ready, openText, notify: toast }
 }

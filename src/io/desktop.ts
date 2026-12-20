@@ -2,7 +2,8 @@
  * The desktop (Tauri) side of file handling. Only main.ts loads this file, and only inside the
  * desktop app, so the browser build never pulls in Tauri code.
  */
-import { withExt, type FileIO, type FileRef } from './files'
+import { withExt, type FileIO, type FileRef, type OpenedFile } from './files'
+import type { DesktopHooks } from '../ui/app'
 
 interface Filter { name: string; extensions: string[] }
 
@@ -15,9 +16,7 @@ export interface TauriBridge {
 
 const SONG: Filter = { name: 'tab.editor song', extensions: ['tabe'] }
 
-export function isDesktop(win: Window = window): boolean {
-  return '__TAURI_INTERNALS__' in win
-}
+export { isDesktop } from './isDesktop'
 
 const basename = (path: string) => path.split(/[\\/]/).pop() || path
 /** Tauri commands reject with the OS message as a plain string; make it an Error. */
@@ -69,3 +68,28 @@ export async function tauriBridge(): Promise<TauriBridge> {
   }
 }
 
+
+/** The file the app was started with (a double-click in Explorer), or null. A read error rejects with a message for the user. */
+export async function initialFile(bridge: TauriBridge): Promise<OpenedFile | null> {
+  const path = await bridge.invoke<string | null>('initial_file')
+  if (!path) return null
+  try {
+    return { name: basename(path), text: await call<string>(bridge, 'read_text', { path }), handle: { path } }
+  } catch (e) {
+    throw new Error(`Could not open ${basename(path)}: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+/** The real window: its title, and asking before it closes. */
+export async function desktopHooks(): Promise<DesktopHooks> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window')
+  const win = getCurrentWindow()
+  return {
+    setTitle: title => { void win.setTitle(title) },
+    onCloseRequested(fn) {
+      void win.onCloseRequested(async event => {
+        if (!(await fn())) event.preventDefault()
+      })
+    },
+  }
+}
