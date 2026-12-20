@@ -1,6 +1,9 @@
 import { collapse, copySelection, deleteSelectionEdits, pasteEdits, selectedRange } from '../editor/selection'
 import { createStore, type Store } from '../core/store'
-import { createScore, newId, type Measure } from '../core/model'
+import { createScore, newId, type Measure, type Score } from '../core/model'
+import { FormatError, parseScore, serializeScore } from '../core/format'
+import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
+import { browserFileIO, type FileIO } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
@@ -35,10 +38,29 @@ const DURATION_NAMES: Record<number, string> = { 1: '1/1', 2: '1/2', 4: '1/4', 8
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
+export interface AppDeps {
+  /** the song to start with (the restored autosave); a new song by default */
+  initial?: Score
+  autosave?: Autosave
+  files?: FileIO
+  confirm?: (message: string) => boolean
+}
+
+export const UNTITLED = 'untitled.tabe'
+const TOAST_MS = 6000
+
+export function mountApp(root: HTMLElement, deps: AppDeps = {}): { store: Store; destroy(): void } {
   const life = new AbortController()
   const signal = life.signal
-  const store = createStore(createScore())
+  const store = createStore(deps.initial ?? createScore())
+  const autosave = deps.autosave ?? memoryAutosave()
+  const files = deps.files ?? browserFileIO()
+  const confirmFn = deps.confirm ?? ((m: string) => window.confirm(m))
+  let fileName = UNTITLED
+  let fileHandle: FileSystemFileHandle | undefined
+  let dirty = false
+  /** set while a song is loaded, so the reset does not count as a change */
+  let loading = false
   let cursor: Cursor = initialCursor()
   let pending: PendingDigit | null = null
   let theme: Theme = initialTheme(localStorage)
@@ -47,7 +69,14 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
   root.innerHTML = `
   <div class="app">
     <header class="topbar">
-      <span class="brand">tab<b>.editor</b></span><span class="file">untitled.tabe</span>
+      <span class="brand">tab<b>.editor</b></span>
+      <span class="filewrap"><button class="file" data-action="file" title="file"></button>
+        <div class="file-menu" hidden>
+          <button data-op="new">New</button>
+          <button data-op="open">Open… <kbd>Ctrl O</kbd></button>
+          <button data-op="save">Save <kbd>Ctrl S</kbd></button>
+          <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
+        </div></span>
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
@@ -117,7 +146,96 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
+    fileBtn.textContent = fileName + (dirty ? ' •' : '')
   }
+
+  // ---- files ----
+  const fileBtn = $<HTMLButtonElement>('[data-action="file"]')
+  const fileMenu = $<HTMLElement>('.file-menu')
+  let toastTimer: ReturnType<typeof setTimeout> | undefined
+  function toast(message: string) {
+    root.querySelector('.toast')?.remove()
+    const el = document.createElement('div')
+    el.className = 'toast'
+    el.setAttribute('role', 'alert')
+    el.textContent = message
+    root.querySelector('.app')!.append(el)
+    clearTimeout(toastTimer)
+    toastTimer = setTimeout(() => el.remove(), TOAST_MS)
+  }
+  const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+  /** Replaces the song: history, cursor and selection start over. */
+  function load(score: Score, name: string, handle?: FileSystemFileHandle) {
+    loading = true
+    cursor = { ...initialCursor(), duration: cursor.duration }
+    pending = null
+    store.reset(score)
+    loading = false
+    fileName = name
+    fileHandle = handle
+    dirty = false
+    render()
+  }
+  const mayDiscard = () => !dirty || confirmFn(`Discard unsaved changes to ${fileName}?`)
+
+  async function openFile() {
+    if (!mayDiscard()) return
+    let opened
+    try { opened = await files.open() } catch (e) { toast(`Could not open: ${errText(e)}`); return }
+    if (!opened) return
+    let score: Score
+    try { score = parseScore(opened.text) } catch (e) {
+      if (!(e instanceof FormatError)) throw e
+      toast(`Could not open ${opened.name}: ${e.message}`)
+      return
+    }
+    load(score, opened.name, opened.handle)
+  }
+
+  async function saveFile(asNew: boolean) {
+    let r
+    try { r = await files.save(serializeScore(store.get()), fileName, asNew ? undefined : fileHandle) } catch (e) {
+      toast(`Could not save: ${errText(e)}`)
+      return
+    }
+    if (!r) return
+    fileName = r.name
+    fileHandle = r.handle
+    dirty = false
+    render()
+  }
+
+  function newSong() {
+    if (!mayDiscard()) return
+    load(createScore(), UNTITLED)
+  }
+
+  function fileOp(op: string | undefined) {
+    fileMenu.hidden = true
+    if (op === 'new') newSong()
+    else if (op === 'open') void openFile()
+    else if (op === 'save') void saveFile(false)
+    else if (op === 'save-as') void saveFile(true)
+  }
+  fileBtn.addEventListener('click', () => { fileMenu.hidden = !fileMenu.hidden }, { signal })
+  fileMenu.addEventListener('click', e => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('[data-op]')
+    if (b) fileOp(b.dataset.op)
+  }, { signal })
+  document.addEventListener('mousedown', e => {
+    if (!fileMenu.hidden && !(e.target as Element).closest?.('.filewrap')) fileMenu.hidden = true
+  }, { signal })
+
+  // ---- autosave ----
+  let warned = false
+  const saveNow = debounce(() => {
+    autosave.save(serializeScore(store.get())).catch(e => {
+      if (!warned) console.warn('tab.editor: autosave failed', e)
+      warned = true
+    })
+  }, AUTOSAVE_MS)
+  window.addEventListener('pagehide', () => saveNow.flush(), { signal })
 
   /** Measures copied with Ctrl+C / Ctrl+X, kept inside the app. */
   let clipboard: Measure[] = []
@@ -159,6 +277,8 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); pending = null; store.undo(); return }
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); pending = null; store.redo(); return }
       if (k === 'c' || k === 'x' || k === 'v') { e.preventDefault(); pending = null; clipboardKey(k); return }
+      if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
+      if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
     }
     const handled = runKey({ key: e.key, ctrl, shift: e.shiftKey, alt: e.altKey, time: performance.now() })
     if (handled) e.preventDefault()
@@ -227,9 +347,15 @@ export function mountApp(root: HTMLElement): { store: Store; destroy(): void } {
 
   // every score change clears the selection: its refs are indices into the old reading order
   // (keys that edit already return a collapsed cursor; this covers undo, redo and the sidebar)
-  const unsubscribe = store.subscribe(() => { cursor = collapse(cursor); render() })
+  const unsubscribe = store.subscribe(() => {
+    if (!loading) dirty = true
+    saveNow()
+    cursor = collapse(cursor)
+    render()
+  })
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
   render()
+  signal.addEventListener('abort', () => { saveNow.flush(); clearTimeout(toastTimer) })
   return { store, destroy: () => life.abort() }
 }
