@@ -61,7 +61,14 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** the file the restored song belongs to, and whether it had unsaved edits (desktop app) */
+  lastFile?: FileState
+  /** told whenever the file name, the file or the saved state changes */
+  onFileState?(state: FileState): void
 }
+
+/** Which file the song is in, and whether it has changes not yet saved there. */
+export interface FileState { name: string; handle?: FileRef; dirty: boolean }
 
 export interface App {
   store: Store
@@ -69,7 +76,7 @@ export interface App {
   /** resolves when the plugins have started */
   ready: Promise<void>
   /** opens a song's text as if it was picked with Open… (a .tabe, or a file a plugin imports) */
-  openText(name: string, text: string, handle?: FileRef): Promise<void>
+  openText(name: string, text: string, handle?: FileRef, opts?: { ask?: boolean }): Promise<void>
   /** shows a short message */
   notify(message: string): void
 }
@@ -85,10 +92,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const autosave = deps.autosave ?? memoryAutosave()
   const files = deps.files ?? browserFileIO()
   const confirmFn = deps.confirm ?? ((m: string) => window.confirm(m))
-  let fileName = UNTITLED
-  let fileHandle: FileRef | undefined
-  // a restored session exists in no file yet, so it counts as unsaved
-  let dirty = deps.initial !== undefined
+  // a restored session belongs to the file it was last saved to, if any; otherwise it is in no file yet and counts as unsaved
+  const last = deps.initial !== undefined ? deps.lastFile : undefined
+  let fileName = last?.name ?? UNTITLED
+  let fileHandle: FileRef | undefined = last?.handle
+  let dirty = last ? last.dirty : deps.initial !== undefined
+  let lastFileKey = ''
   /** set while a song is loaded, so the reset does not count as a change */
   let loading = false
   let cursor: Cursor = initialCursor()
@@ -206,6 +215,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     fileBtn.textContent = fileName + (dirty ? ' •' : '')
     const title = `${fileName}${dirty ? ' •' : ''} — tab.editor`
     if (deps.desktop && title !== lastTitle) { lastTitle = title; deps.desktop.setTitle(title) }
+    const fileKey = JSON.stringify([fileName, fileHandle && 'path' in fileHandle ? fileHandle.path : !!fileHandle, dirty])
+    if (deps.onFileState && fileKey !== lastFileKey) { lastFileKey = fileKey; deps.onFileState({ name: fileName, handle: fileHandle, dirty }) }
     // tell plugins only once the page shows the new selection
     const selKey = sel ? `${sel.from}-${sel.to}` : ''
     if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
@@ -248,7 +259,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     await openText(opened.name, opened.text, opened.handle)
   }
 
-  async function openText(name: string, text: string, handle?: FileRef) {
+  async function openText(name: string, text: string, handle?: FileRef, opts: { ask?: boolean } = {}) {
+    if (opts.ask && !mayDiscard()) return
     const opened = { name, text, handle }
     const importers = host.importers()
     const lower = opened.name.toLowerCase()

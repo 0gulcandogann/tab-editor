@@ -3,7 +3,7 @@
  * desktop app, so the browser build never pulls in Tauri code.
  */
 import { withExt, type FileIO, type FileRef, type OpenedFile } from './files'
-import type { DesktopHooks } from '../ui/app'
+import type { DesktopHooks, FileState } from '../ui/app'
 import type { WindowControls } from '../ui/frame'
 
 interface Filter { name: string; extensions: string[] }
@@ -73,7 +73,11 @@ export async function tauriBridge(): Promise<TauriBridge> {
 /** The file the app was started with (a double-click in Explorer), or null. A read error rejects with a message for the user. */
 export async function initialFile(bridge: TauriBridge): Promise<OpenedFile | null> {
   const path = await bridge.invoke<string | null>('initial_file')
-  if (!path) return null
+  return path ? readSong(bridge, path) : null
+}
+
+/** Reads the song at a path; a read error rejects with a message for the user. */
+export async function readSong(bridge: TauriBridge, path: string): Promise<OpenedFile> {
   try {
     return { name: basename(path), text: await call<string>(bridge, 'read_text', { path }), handle: { path } }
   } catch (e) {
@@ -107,4 +111,39 @@ export async function windowControls(): Promise<WindowControls> {
     onResized: fn => { void win.onResized(() => fn()) },
     setTheme: theme => { void win.setTheme(theme) },
   }
+}
+
+const FILE_KEY = 'tab-editor.file'
+
+/**
+ * Remembers which file the autosaved song belongs to, so the next launch reopens it under its name,
+ * saves back to it, and knows whether it had unsaved edits. Only songs saved to a path are remembered.
+ */
+export function fileMemory(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>) {
+  return {
+    last(): FileState | undefined {
+      try {
+        const v: unknown = JSON.parse(storage.getItem(FILE_KEY) ?? 'null')
+        if (!v || typeof v !== 'object') return undefined
+        const { name, path, dirty } = v as Record<string, unknown>
+        if (typeof name !== 'string' || typeof path !== 'string' || typeof dirty !== 'boolean') return undefined
+        return { name, handle: { path }, dirty }
+      } catch {
+        return undefined
+      }
+    },
+    remember(state: FileState) {
+      if (state.handle && 'path' in state.handle) {
+        storage.setItem(FILE_KEY, JSON.stringify({ name: state.name, path: state.handle.path, dirty: state.dirty }))
+      } else {
+        storage.removeItem(FILE_KEY)
+      }
+    },
+  }
+}
+
+/** A .tabe double-clicked while the app is open comes to this window (the system starts no second copy). */
+export async function onOpenRequest(fn: (path: string) => void): Promise<void> {
+  const { listen } = await import('@tauri-apps/api/event')
+  await listen<string>('open-file', e => fn(e.payload))
 }

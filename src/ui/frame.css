@@ -104,3 +104,10 @@ html.desktop #app { height: 100%; }
 }
 .frame-body > .app { flex: 1; min-height: 0; height: auto; }
 .frame[data-max="true"] .frame-body { border-radius: 0; box-shadow: 0 -1px 0 var(--glass-shade); }
+
+/* printing: no window frame, and the song runs over as many pages as it needs */
+@media print {
+  .titlebar { display: none; }
+  html.desktop body { overflow: visible; }
+  .frame, .frame-body { display: block; height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+}

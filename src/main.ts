@@ -26,17 +26,24 @@ if (root) {
   if (shell) {
     // the desktop app (Tauri): native dialogs, window title, and the file it was started with
     const { desktop, bridge, frame, hooks } = await shell
+    const memory = desktop.fileMemory(localStorage)
     const app = mountApp(frame.content, {
       ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
+      lastFile: memory.last(), onFileState: state => memory.remember(state),
       desktop: { ...hooks, setTitle: title => { frame.setTitle(title); hooks.setTitle(title) } },
     })
     await app.ready
+    const show = (e: unknown) => app.notify(e instanceof Error ? e.message : String(e))
+    // the file the app was started with, then any file double-clicked while it is open; unsaved work is asked about first
     try {
       const file = await desktop.initialFile(bridge)
-      if (file) await app.openText(file.name, file.text, file.handle)
+      if (file) await app.openText(file.name, file.text, file.handle, { ask: true })
     } catch (e) {
-      app.notify(e instanceof Error ? e.message : String(e))
+      show(e)
     }
+    void desktop.onOpenRequest(path => {
+      desktop.readSong(bridge, path).then(f => app.openText(f.name, f.text, f.handle, { ask: true })).catch(show)
+    }).catch(show)
   } else {
     mountApp(root, { ...restored, autosave, plugins: builtinPlugins })
   }

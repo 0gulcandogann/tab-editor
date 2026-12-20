@@ -2,6 +2,7 @@
 //! this side only reads and writes files and tells the app which file it was started with.
 
 use std::fs;
+use tauri::{Emitter, Manager};
 
 /// The first argument that is a `.tabe` file (Explorer passes the double-clicked file's path).
 fn pick_tabe<I: IntoIterator<Item = String>>(args: I) -> Option<String> {
@@ -33,6 +34,17 @@ fn initial_file() -> Option<String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // one window: a .tabe double-clicked while the app is open goes to it instead of a second copy,
+        // which would share (and overwrite) the same autosave
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(path) = pick_tabe(args) {
+                let _ = app.emit("open-file", path);
+            }
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![read_text, write_text, write_bytes, initial_file])
         .run(tauri::generate_context!())

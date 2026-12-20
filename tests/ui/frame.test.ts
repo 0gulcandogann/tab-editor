@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { mountFrame, type WindowControls } from '../../src/ui/frame'
+import frameCss from '../../src/ui/frame.css?raw'
 
 function fakeWindow(maximized = false) {
   let resized: (() => void) | undefined
@@ -86,4 +87,11 @@ test('the app top bar becomes a drag region once the app is inside the frame', a
   expect(frame.content.querySelector('.topbar')!.hasAttribute('data-tauri-drag-region')).toBe(true)
   expect(frame.content.querySelector('.spacer')!.hasAttribute('data-tauri-drag-region')).toBe(true)
   expect(frame.content.querySelector('button')!.hasAttribute('data-tauri-drag-region')).toBe(false)
+})
+
+test('printing leaves out the title bar and lets the song run over several pages', () => {
+  const print = /@media print\s*{([\s\S]*)}\s*$/.exec(frameCss)?.[1] ?? ''
+  expect(print).toMatch(/\.titlebar\s*{[^}]*display:\s*none/)
+  expect(print).toMatch(/\.frame-body[^{]*{[^}]*overflow:\s*visible/)
+  expect(print).toMatch(/html\.desktop body[^{]*{[^}]*overflow:\s*visible/)
 })

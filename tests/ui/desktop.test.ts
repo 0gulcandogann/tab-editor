@@ -95,3 +95,45 @@ test('notify shows a message', () => {
   app.notify('Could not open x.tabe: gone')
   expect(root.querySelector('.toast')!.textContent).toBe('Could not open x.tabe: gone')
 })
+
+test('a restored song that was saved to a file opens clean under its name, and Ctrl+S writes there', async () => {
+  const d = fakeDesktop()
+  const confirm = vi.fn(() => false)
+  const save = vi.fn(async (_t: string, name: string, h?: unknown) => ({ name, handle: h as { path: string } }))
+  const { root } = mount({ initial: songWithFret(5), lastFile: { name: 'riff.tabe', handle: { path: 'C:\\riff.tabe' }, dirty: false }, desktop: d.desktop, confirm, files: { ...files, save } })
+  expect(root.querySelector('[data-action="file"]')!.textContent).toBe('riff.tabe')
+  expect(await d.close()).toBe(true)
+  expect(confirm).not.toHaveBeenCalled()
+  press('s', { ctrlKey: true }); await flush()
+  expect(save).toHaveBeenCalledWith(expect.any(String), 'riff.tabe', { path: 'C:\\riff.tabe' })
+})
+
+test('a restored song with unsaved edits keeps its file but still counts as unsaved', async () => {
+  const d = fakeDesktop()
+  const { root } = mount({ initial: songWithFret(5), lastFile: { name: 'riff.tabe', handle: { path: 'C:\\riff.tabe' }, dirty: true }, desktop: d.desktop, confirm: () => false })
+  expect(root.querySelector('[data-action="file"]')!.textContent).toBe('riff.tabe •')
+  expect(await d.close()).toBe(false)
+})
+
+test('the file state is reported whenever the name, file or saved state changes', async () => {
+  const onFileState = vi.fn()
+  mount({ onFileState })
+  expect(onFileState).toHaveBeenLastCalledWith({ name: 'untitled.tabe', handle: undefined, dirty: false })
+  press('1')
+  expect(onFileState).toHaveBeenLastCalledWith({ name: 'untitled.tabe', handle: undefined, dirty: true })
+  const n = onFileState.mock.calls.length
+  press('ArrowDown')
+  expect(onFileState.mock.calls.length).toBe(n)
+  press('s', { ctrlKey: true }); await flush()
+  expect(onFileState).toHaveBeenLastCalledWith({ name: 'riff.tabe', handle: { path: 'C:\\riff.tabe' }, dirty: false })
+})
+
+test('openText with ask asks before replacing unsaved work', async () => {
+  let answer = false
+  const { app } = mount({ initial: songWithFret(9), confirm: () => answer })
+  await app.openText('song.tabe', serializeScore(songWithFret(2)), { path: 'C:\\song.tabe' }, { ask: true })
+  expect(fretOn(app.store.get())).toBe(9)
+  answer = true
+  await app.openText('song.tabe', serializeScore(songWithFret(2)), { path: 'C:\\song.tabe' }, { ask: true })
+  expect(fretOn(app.store.get())).toBe(2)
+})
