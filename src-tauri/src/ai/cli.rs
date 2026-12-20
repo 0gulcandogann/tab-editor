@@ -1,0 +1,125 @@
+//! The subscription route: the user's own, signed-in Claude Code or Codex CLI, run unmodified with
+//! the narrowest permissions each tool offers. tab.editor never sees how the user signed in.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+/// `claude -p` arguments: structured output, only the Read tool, no prompts, nothing saved.
+pub fn claude_args(schema_json: &str, model: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-p", "--output-format", "json", "--json-schema", schema_json,
+        "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
+        "--max-turns", "4", "--no-session-persistence", "--strict-mcp-config",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if let Some(m) = model {
+        a.extend(["--model".to_string(), m.to_string()]);
+    }
+    a
+}
+
+/// `codex exec` arguments: read-only sandbox, nothing saved, images attached, answer to a file.
+pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<String> {
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    let mut a = vec![
+        "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
+        "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
+    ];
+    for img in images {
+        a.extend(["-i".to_string(), s(img)]);
+    }
+    if let Some(m) = model {
+        a.extend(["-m".to_string(), m.to_string()]);
+    }
+    a.push("-".into()); // the prompt comes on stdin
+    a
+}
+
+/// The answer from `claude -p --output-format json`, or a message for the user.
+pub fn parse_claude_output(stdout: &str) -> Result<Value, String> {
+    let whole = serde_json::from_str::<Value>(stdout.trim()).ok();
+    let out = whole
+        .or_else(|| stdout.lines().rev().find_map(|l| serde_json::from_str::<Value>(l.trim()).ok().filter(Value::is_object)))
+        .ok_or_else(|| "Claude Code sent output that could not be read.".to_string())?;
+    let result = out["result"].as_str().unwrap_or("").trim();
+    if out["is_error"] == true {
+        return Err(if result.is_empty() { "Claude Code reported an error.".into() } else { format!("Claude Code: {result}") });
+    }
+    match out.get("structured_output") {
+        Some(v) if !v.is_null() => Ok(v.clone()),
+        _ if result.is_empty() => Err("Claude Code gave no answer.".into()),
+        _ => Err(format!("Claude Code gave no answer: {result}")),
+    }
+}
+
+/// The answer Codex wrote with `-o`, tolerating a ```json fence around it.
+pub fn parse_codex_answer(text: &str) -> Result<Value, String> {
+    let t = text.trim();
+    let t = t.strip_prefix("```json").or_else(|| t.strip_prefix("```")).unwrap_or(t);
+    let t = t.strip_suffix("```").unwrap_or(t).trim();
+    serde_json::from_str(t).map_err(|_| "Codex returned an answer that is not JSON.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_args_expose_only_read_and_never_bypass_permissions() {
+        let a = claude_args(r#"{"type":"object"}"#, None);
+        assert_eq!(a, [
+            "-p", "--output-format", "json", "--json-schema", r#"{"type":"object"}"#,
+            "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
+            "--max-turns", "4", "--no-session-persistence", "--strict-mcp-config",
+        ]);
+        let joined = a.join(" ");
+        assert!(!joined.contains("dangerously") && !joined.contains("bypassPermissions") && !joined.contains("Bash"));
+        let with_model = claude_args("{}", Some("opus"));
+        assert_eq!(&with_model[with_model.len() - 2..], ["--model", "opus"]);
+    }
+
+    #[test]
+    fn codex_args_are_read_only_ephemeral_with_images_and_schema() {
+        let tmp = Path::new("T");
+        let a = codex_args(tmp, &[tmp.join("image-1.png"), tmp.join("image-2.png")], Some("gpt-x"));
+        let s = |p: &Path| p.to_string_lossy().into_owned();
+        assert_eq!(a, vec![
+            "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
+            "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
+            "-i".into(), s(&tmp.join("image-1.png")), "-i".into(), s(&tmp.join("image-2.png")),
+            "-m".into(), "gpt-x".into(), "-".into(),
+        ]);
+        assert!(!a.join(" ").contains("danger") && !a.join(" ").contains("yolo"));
+    }
+
+    #[test]
+    fn claude_output_with_structured_output_is_ok() {
+        let out = r#"{"type":"result","subtype":"success","is_error":false,"result":"done","structured_output":{"readable":true}}"#;
+        assert_eq!(parse_claude_output(out).unwrap(), serde_json::json!({ "readable": true }));
+        // a warning line before the JSON is tolerated
+        assert!(parse_claude_output(&format!("note: update available\n{out}\n")).is_ok());
+    }
+
+    #[test]
+    fn claude_output_with_is_error_returns_the_result_message() {
+        let out = r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#;
+        assert_eq!(parse_claude_output(out).unwrap_err(), "Claude Code: Not logged in · Please run /login");
+    }
+
+    #[test]
+    fn claude_output_without_structured_output_is_an_error() {
+        let out = r#"{"type":"result","is_error":false,"result":"I can't read that."}"#;
+        assert_eq!(parse_claude_output(out).unwrap_err(), "Claude Code gave no answer: I can't read that.");
+        assert!(parse_claude_output("not json").is_err());
+    }
+
+    #[test]
+    fn codex_answer_inside_a_json_fence_parses() {
+        assert_eq!(parse_codex_answer("```json\n{\"a\":1}\n```").unwrap(), serde_json::json!({ "a": 1 }));
+        assert_eq!(parse_codex_answer(" {\"a\":2} ").unwrap(), serde_json::json!({ "a": 2 }));
+        assert!(parse_codex_answer("sorry").is_err());
+    }
+}

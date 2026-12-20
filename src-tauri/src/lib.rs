@@ -1,6 +1,8 @@
 //! The desktop shell of tab.editor. The editor itself is the web app in ../src;
 //! this side only reads and writes files and tells the app which file it was started with.
 
+mod ai;
+
 use std::fs;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
@@ -34,6 +36,31 @@ fn write_bytes(path: String, bytes: Vec<u8>) -> Result<(), String> {
 /// The file the app was started with: on Windows and Linux the first `.tabe` argument,
 /// on macOS the file Finder asked it to open.
 #[tauri::command]
+async fn ai_status() -> ai::AiStatusOut {
+    ai::status().await
+}
+
+#[tauri::command]
+async fn ai_run(state: tauri::State<'_, ai::AiState>, args: ai::AiRunArgs) -> Result<serde_json::Value, String> {
+    ai::run_request(&state, args).await
+}
+
+#[tauri::command]
+fn ai_cancel(state: tauri::State<'_, ai::AiState>, id: String) {
+    ai::cancel(&state, &id)
+}
+
+#[tauri::command]
+fn ai_set_key(provider: String, key: String) -> Result<(), String> {
+    ai::keys::set(&provider, &key)
+}
+
+#[tauri::command]
+fn ai_clear_key(provider: String) -> Result<(), String> {
+    ai::keys::clear(&provider)
+}
+
+#[tauri::command]
 fn initial_file(pending: tauri::State<PendingOpen>) -> Option<String> {
     let opened = pending.0.lock().ok().and_then(|mut p| p.take());
     opened.or_else(|| pick_tabe(std::env::args()))
@@ -43,6 +70,7 @@ fn initial_file(pending: tauri::State<PendingOpen>) -> Option<String> {
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(PendingOpen::default())
+        .manage(ai::AiState::default())
         // one window: a .tabe double-clicked while the app is open goes to it instead of a second copy,
         // which would share (and overwrite) the same autosave
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -55,7 +83,9 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![read_text, write_text, write_bytes, initial_file])
+        .invoke_handler(tauri::generate_handler![
+            read_text, write_text, write_bytes, initial_file, ai_status, ai_run, ai_cancel, ai_set_key, ai_clear_key
+        ])
         .build(tauri::generate_context!())
         .expect("error while starting tab.editor");
     app.run(|_app, _event| {
