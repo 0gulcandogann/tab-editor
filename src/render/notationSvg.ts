@@ -64,6 +64,8 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       if (bb) out += `<rect class="n-cursor" x="${r(bb.x - 12)}" y="${top - 14}" width="24" height="${STAFF_H + 28}" rx="4"/>`
     }
 
+    // where each beat's notes sit, for slurs and slides to the next beat
+    const placed = new Map<BeatBox, { beat: Beat; stepOfString: Map<number, number>; up: boolean }>()
     for (const m of sys.measures) {
       const right = m.x + m.width
       out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
@@ -185,6 +187,7 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
         const v = beat.duration.value
         const beam = beamed.get(bb.beat)
         const up = beam ? beam.up : geom.stemUp
+        placed.set(bb, { beat, stepOfString: d.stepOfString, up })
 
         for (const s of geom.ledgerSteps) out += `<line class="n-ledger" x1="${r(bb.x - 8)}" x2="${r(bb.x + 8)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
 
@@ -237,6 +240,36 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       }
       if (tupletRun.length) flushTuplets()
     }
+
+    // hammer-on / pull-off slurs and slide lines to the next note on the same string
+    const sysRight = last ? last.x + last.width : end
+    sys.beats.forEach((bb, i) => {
+      const p = placed.get(bb)
+      if (!p) return
+      const nextBox = sys.beats[i + 1]
+      const next = nextBox ? placed.get(nextBox) : undefined
+      for (const n of p.beat.notes) {
+        if (!n.hammerPull && n.slide !== 'to-next') continue
+        const st = p.stepOfString.get(n.string)
+        if (st === undefined) continue
+        const st2 = next?.stepOfString.get(n.string)
+        const y1 = yOf(st)
+        const x1 = bb.x + headRx + 1
+        const x2 = st2 !== undefined ? nextBox!.x - headRx - 1 : Math.min(bb.x + headRx + 16, sysRight - 1)
+        const y2 = st2 !== undefined ? yOf(st2) : y1
+        if (n.hammerPull) {
+          // over the heads when the stem points down, under them when it points up
+          const off = p.up ? headRy + 2 : -(headRy + 2)
+          const curve = p.up ? 7 : -7
+          const cy = (p.up ? Math.max(y1, y2) : Math.min(y1, y2)) + off + curve
+          out += `<path class="n-slur" d="M${r(x1)} ${r(y1 + off)} Q${r((x1 + x2) / 2)} ${r(cy)} ${r(x2)} ${r(y2 + off)}"/>`
+        }
+        if (n.slide === 'to-next') {
+          const fall = st2 === undefined ? 6 : 0
+          out += `<line class="n-slide" x1="${r(x1 + 1)}" y1="${r(y1)}" x2="${r(x2 - 1)}" y2="${r(y2 + fall)}"/>`
+        }
+      }
+    })
   }
   return out
 }

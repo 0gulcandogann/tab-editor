@@ -102,7 +102,8 @@ svg.tab { display: block; font-family: var(--mono); }
 .n-xhead { stroke: var(--ink); stroke-width: 1.4; fill: none; }
 .n-beam, .n-beam2 { fill: var(--ink); }
 .n-flag { fill: none; stroke: var(--ink); stroke-width: 1.4; }
-.n-tie { fill: none; stroke: var(--ink-70); stroke-width: 1.1; }
+.n-tie, .n-slur { fill: none; stroke: var(--ink-70); stroke-width: 1.1; }
+.n-slide { stroke: var(--ink-70); stroke-width: 1.2; stroke-linecap: round; }
 .n-rest { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 26px; }
 .n-clef { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 44px; }
 .n-clef8 { fill: var(--ink-70); font-size: 9px; font-family: var(--mono); }

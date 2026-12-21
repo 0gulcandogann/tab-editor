@@ -134,3 +134,34 @@ test('fret 24 on the high E string stays inside the first system', () => {
   expect(num).toBeLessThan(cy - NOTATION.headRy)
   expect(num).toBeGreaterThan(0)
 })
+
+function twoNotes(first: Partial<import('../../src/core/model').Note>, secondFret: number | null): Score {
+  let s = createScore()
+  const measureId = s.measures[0]!.id
+  const edits: Edit[] = [
+    { type: 'setDuration', measureId, beat: 0, duration: { value: 4, dots: 0 } },
+    { type: 'insertBeat', measureId, at: 1, duration: { value: 4, dots: 0 } },
+    { type: 'setNote', measureId, beat: 0, string: 2, fret: 5 },
+  ]
+  if (secondFret !== null) edits.push({ type: 'setNote', measureId, beat: 1, string: 2, fret: secondFret })
+  s = edits.reduce(applyEdit, s)
+  Object.assign(s.measures[0]!.voices[0]!.beats[0]!.notes[0]!, first)
+  return s
+}
+
+test('a hammer-on draws one n-slur between the two heads', () => {
+  expect(count(svgOf(twoNotes({ hammerPull: true }, 7)), 'class="n-slur"')).toBe(1)
+  expect(count(svgOf(twoNotes({}, 7)), 'class="n-slur"')).toBe(0)
+})
+
+test('a slide to the next note draws one n-slide line', () => {
+  expect(count(svgOf(twoNotes({ slide: 'to-next' }, 7)), 'class="n-slide"')).toBe(1)
+})
+
+test('a hammer-on on the last beat of the song draws a short slur and does not throw', () => {
+  const s = twoNotes({}, null)
+  Object.assign(s.measures[0]!.voices[0]!.beats[1]!, { rest: false, notes: [{ string: 2, fret: 7, hammerPull: true, slide: 'to-next' }] })
+  const out = svgOf(s)
+  expect(count(out, 'class="n-slur"')).toBe(1)
+  expect(count(out, 'class="n-slide"')).toBe(1)
+})
