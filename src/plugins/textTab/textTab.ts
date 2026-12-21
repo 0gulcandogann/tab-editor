@@ -3,9 +3,19 @@ import type { Beat, Note, Score } from '../api'
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const pitchName = (midi: number) => NAMES[((midi % 12) + 12) % 12]!
 
+/** A bend as text: the fret it reaches (7b9), or the amount when that is not a whole fret (7b(¼)). */
+function bendText(n: Note): string {
+  const b = n.bend!
+  const to = Number.isInteger(b.semitones) ? String(n.fret + b.semitones) : b.semitones === 0.5 ? '(¼)' : `(${b.semitones})`
+  return (b.pre ? 'pb' : 'b') + to + (b.release ? `r${n.fret}` : '')
+}
+
 function label(n: Note): string {
-  const base = n.dead ? 'x' : n.tieFromPrev ? `(${n.fret})` : String(n.fret)
-  return base + (n.hammerPull ? 'h' : '') + (n.slide ? '/' : '') + (n.bend ? 'b' : '') + (n.vibrato ? '~' : '')
+  let base = n.dead ? 'x' : String(n.fret)
+  if (!n.dead && n.harmonic) base = `<${base}>`
+  if (!n.dead && (n.tieFromPrev || n.ghost)) base = `(${base})`
+  return (n.slideIn ? '/' : '') + base + (n.hammerPull ? 'h' : '') + (n.bend && !n.dead ? bendText(n) : '')
+    + (n.slide === 'to-next' ? '/' : n.slide === 'out' ? '\\' : '') + (n.vibrato ? '~' : '')
 }
 
 /** One measure as text: a column per beat ('-' + label padded with '-'), then '-|'. */

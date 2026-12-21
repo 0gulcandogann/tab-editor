@@ -47,7 +47,7 @@ test('two-digit frets and techniques keep the strings aligned', () => {
   const lines = tabLines(toTextTab(s))
   expect(lines).toHaveLength(6)
   expect(new Set(lines.map(l => l.length)).size).toBe(1)
-  expect(lines[0]).toBe('e|-12h-7b------|')
+  expect(lines[0]).toBe('e|-12h-7b9-----|')
   expect(lines[1]).toBe('B|-3-----------|')
   expect(lines[2]).toBe('G|-----(5)-----|')
   expect(lines[3]).toBe('D|---------x---|')
@@ -121,4 +121,30 @@ test('the plugin registers the exporter, command and panel', async () => {
   host.emit('scoreChanged')
   expect(el.querySelector('pre')!.textContent).toContain('E|-7-|')
   expect(typeof cleanup).toBe('function')
+})
+
+const firstLine = (notes: Parameters<typeof beat>[0]) => tabLines(toTextTab(song([[beat(notes)]])))
+const cell = (n: Parameters<typeof beat>[0][number]) => {
+  const line = firstLine([n])[n.string]!
+  return line.slice(2, -2).replace(/^-|-+$/g, '')
+}
+
+test('bends export with target frets: 7b9, 7b8, 7b(¼), 7b10, 7b11, 7b9r7, 7pb9', () => {
+  const b = (bend: { semitones: number; release?: boolean; pre?: boolean }) => cell({ string: 0, fret: 7, bend })
+  expect(b({ semitones: 2 })).toBe('7b9')
+  expect(b({ semitones: 1 })).toBe('7b8')
+  expect(b({ semitones: 0.5 })).toBe('7b(¼)')
+  expect(b({ semitones: 3 })).toBe('7b10')
+  expect(b({ semitones: 4 })).toBe('7b11')
+  expect(b({ semitones: 2, release: true })).toBe('7b9r7')
+  expect(b({ semitones: 2, pre: true })).toBe('7pb9')
+  expect(b({ semitones: 2, pre: true, release: true })).toBe('7pb9r7')
+})
+
+test('ghost (5), harmonic <12>, slide in /5, slide out 5\\, slide in then on /5/', () => {
+  expect(cell({ string: 0, fret: 5, ghost: true })).toBe('(5)')
+  expect(cell({ string: 0, fret: 12, harmonic: true })).toBe('<12>')
+  expect(cell({ string: 0, fret: 5, slideIn: true })).toBe('/5')
+  expect(cell({ string: 0, fret: 5, slide: 'out' })).toBe('5\\')
+  expect(cell({ string: 0, fret: 5, slideIn: true, slide: 'to-next' })).toBe('/5/')
 })

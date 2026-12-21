@@ -19,7 +19,7 @@ test('a readable answer becomes measures with every technique mapped', () => {
   const a = answer({ bars: [{ beats: [beat({ notes: [
     { string: 3, fret: 5, techniques: ['hammer'] },
     { string: 2, fret: 7, techniques: ['slide', 'vibrato'] },
-    { string: 1, fret: 9, techniques: ['bend'] },
+    { string: 1, fret: 9, bend: 'full', techniques: [] },
     { string: 4, fret: 0, techniques: ['dead'] },
     { string: 5, fret: 2, techniques: ['tie', 'pull'] },
   ] })] }] })
@@ -137,4 +137,23 @@ test('TAB_SCHEMA is strict: additionalProperties false and every property requir
   }
   walk(TAB_SCHEMA, 'schema')
   expect((TAB_SCHEMA as { type: string }).type).toBe('object')
+})
+
+const oneNote = (n: TabAnswer['bars'][number]['beats'][number]['notes'][number]) =>
+  answerToMeasures(parseAnswer(answer({ bars: [{ beats: [beat({ notes: [n] })] }] })), createScore()).measures[0]!.voices[0]!.beats[0]!.notes[0]!
+
+test('bend amounts map to semitones; release and prebend on a bent note', () => {
+  const amounts = (['1/4', '1/2', 'full', '1 1/2', '2'] as const).map(bend => oneNote({ string: 2, fret: 7, bend, techniques: [] }).bend?.semitones)
+  expect(amounts).toEqual([0.5, 1, 2, 3, 4])
+  expect(oneNote({ string: 2, fret: 7, bend: 'full', techniques: ['release'] }).bend).toEqual({ semitones: 2, release: true })
+  expect(oneNote({ string: 2, fret: 7, bend: '1/2', techniques: ['prebend'] }).bend).toEqual({ semitones: 1, pre: true })
+  // release or prebend without a bend is ignored
+  expect(oneNote({ string: 2, fret: 7, bend: 'none', techniques: ['release', 'prebend'] }).bend).toBeUndefined()
+})
+
+test('ghost, letRing, harmonic, slideIn and slideOut map to the note; slide plus slideIn keeps both', () => {
+  expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['ghost', 'letRing', 'harmonic'] })).toMatchObject({ ghost: true, letRing: true, harmonic: true })
+  expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['slideIn', 'slide'] })).toMatchObject({ slideIn: true, slide: 'to-next' })
+  expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['slideOut'] }).slide).toBe('out')
+  expect(() => parseAnswer(answer({ bars: [{ beats: [beat({ notes: [{ string: 2, fret: 5, bend: 'huge' as never, techniques: [] }] })] }] }))).toThrow(AnswerError)
 })

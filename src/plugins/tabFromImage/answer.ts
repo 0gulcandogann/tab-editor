@@ -6,7 +6,10 @@ import { MAX_FRET, type Edit } from '../../core/edits'
 import { newId, type Beat, type DurationValue, type Measure, type Note, type Score } from '../../core/model'
 
 const DURATIONS = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32'] as const
-const TECHNIQUES = ['hammer', 'pull', 'slide', 'bend', 'vibrato', 'dead', 'tie'] as const
+const TECHNIQUES = ['hammer', 'pull', 'slide', 'slideIn', 'slideOut', 'release', 'prebend', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic', 'tie'] as const
+/** Bend amounts as written over a bend arrow, and their size in semitones. */
+const BENDS = { none: 0, '1/4': 0.5, '1/2': 1, full: 2, '1 1/2': 3, '2': 4 } as const
+type BendAmount = keyof typeof BENDS
 
 export interface TabAnswer {
   readable: boolean
@@ -22,7 +25,8 @@ export interface TabAnswer {
       rest: boolean
       palmMute: boolean
       /** string 1 is the highest string */
-      notes: { string: number; fret: number; techniques: (typeof TECHNIQUES)[number][] }[]
+      /** `bend` is required in the schema; a missing one reads as 'none' */
+      notes: { string: number; fret: number; bend?: BendAmount; techniques: (typeof TECHNIQUES)[number][] }[]
     }[]
   }[]
   confidence: 'high' | 'medium' | 'low'
@@ -57,6 +61,7 @@ export const TAB_SCHEMA: object = obj({
             items: obj({
               string: { type: 'integer', description: '1 is the highest (thinnest) string' },
               fret: { type: 'integer' },
+              bend: { type: 'string', enum: Object.keys(BENDS), description: 'the amount written over a bend arrow; "none" when the note does not bend' },
               techniques: { type: 'array', items: { type: 'string', enum: [...TECHNIQUES] } },
             }),
           },
@@ -95,6 +100,7 @@ export function parseAnswer(raw: unknown): TabAnswer {
         || typeof b.rest !== 'boolean' || typeof b.palmMute !== 'boolean' || !Array.isArray(b.notes)) fail()
       for (const n of (b as { notes: unknown[] }).notes) {
         if (!isObj(n) || !isInt(n.string) || !isInt(n.fret) || !Array.isArray(n.techniques)
+          || (n.bend !== undefined && !Object.hasOwn(BENDS, n.bend as string))
           || !n.techniques.every(t => TECHNIQUES.includes(t as never))) fail()
       }
     }
@@ -131,12 +137,22 @@ const DURATION_VALUE: Record<(typeof DURATIONS)[number], DurationValue> = { '1/1
 
 function toNote(n: TabAnswer['bars'][number]['beats'][number]['notes'][number]): Note {
   const note: Note = { string: n.string - 1, fret: n.fret }
+  const semis = BENDS[n.bend ?? 'none']
+  if (semis > 0) {
+    note.bend = { semitones: semis }
+    if (n.techniques.includes('release')) note.bend.release = true
+    if (n.techniques.includes('prebend')) note.bend.pre = true
+  }
   for (const t of n.techniques) {
     if (t === 'hammer' || t === 'pull') note.hammerPull = true
     else if (t === 'slide') note.slide = 'to-next'
-    else if (t === 'bend') note.bend = { semitones: 2 }
+    else if (t === 'slideOut' && note.slide !== 'to-next') note.slide = 'out'
+    else if (t === 'slideIn') note.slideIn = true
     else if (t === 'vibrato') note.vibrato = true
     else if (t === 'dead') note.dead = true
+    else if (t === 'ghost') note.ghost = true
+    else if (t === 'letRing') note.letRing = true
+    else if (t === 'harmonic') note.harmonic = true
     else if (t === 'tie') note.tieFromPrev = true
   }
   return note
