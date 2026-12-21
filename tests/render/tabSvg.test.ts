@@ -29,23 +29,23 @@ test('over-full measure is flagged', () => {
   expect(render(scoreWith(1, 8))).not.toContain('t-over')
 })
 
-test('dead note renders x, not the fret; techniques add marks; PM drawn', () => {
+test('dead note renders ×, not the fret; old letter marks and per-beat PM text are gone', () => {
   const s0 = createScore()
   const measureId = s0.measures[0]!.id
   let s = applyEdit(s0, { type: 'setNote', measureId, beat: 0, string: 0, fret: 5 })
   s = applyEdit(s, { type: 'toggleNoteFlag', measureId, beat: 0, string: 0, flag: 'dead' })
   const dead = render(s, null)
-  expect(dead).toContain('>x<')
+  expect(dead).toContain('>×<')
   expect(dead).not.toContain('>5<')
   s = applyEdit(s, { type: 'toggleNoteFlag', measureId, beat: 0, string: 0, flag: 'dead' })
   s = applyEdit(s, { type: 'toggleNoteFlag', measureId, beat: 0, string: 0, flag: 'hammerPull' })
   s = applyEdit(s, { type: 'toggleNoteFlag', measureId, beat: 0, string: 0, flag: 'vibrato' })
   s = applyEdit(s, { type: 'togglePalmMute', measureId, beat: 0 })
   const svg = render(s, null)
-  expect(svg).toContain('class="t-mark"')
-  expect(svg).toContain('>h<')
-  expect(svg).toContain('>~<')
-  expect(svg).toContain('>PM<')
+  expect(svg).not.toContain('class="t-mark" x')
+  expect(svg).not.toContain('>h<')
+  expect(svg).not.toContain('>PM<')
+  expect(svg).toContain('>P.M.<')
 })
 
 test('tied note renders in parentheses; time signature and TAB clef are drawn', () => {

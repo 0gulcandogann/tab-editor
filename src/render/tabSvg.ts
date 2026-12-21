@@ -1,23 +1,15 @@
-import type { Beat, Note, Score } from '../core/model'
+import type { Beat, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
 import { selectedRange } from '../editor/selection'
 import { renderNotationSvg } from './notationSvg'
 import { placementMarks } from './sectionMarks'
+import { fretLabel, halfBox, renderTechniques } from './techniques'
 import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 export const noteName = (midi: number) => NOTE_NAMES[((midi % 12) + 12) % 12]!
 
-function fretLabel(n: Note): string {
-  if (n.dead) return 'x'
-  if (n.tieFromPrev) return `(${n.fret})`
-  return String(n.fret)
-}
-
-function marks(n: Note): string[] {
-  return [n.hammerPull && 'h', n.slide && '/', n.bend && 'b', n.vibrato && '~'].filter((m): m is string => !!m)
-}
 
 function stem(beat: Beat, x: number, yTop: number): string {
   if (beat.rest || beat.duration.value === 1) return ''
@@ -68,19 +60,18 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
       }
     }
 
+    out += renderTechniques(score, sys, top, yOf)
     for (const bb of sys.beats) {
       const id = refs[bb.ref]!.measureId
       const beat = score.measures.find(m => m.id === id)!.voices[0]!.beats[bb.beat]!
       const isCur = !!cursor && cursor.ref === bb.ref && cursor.beat === bb.beat
-      if (beat.palmMute) out += `<text class="t-pm" x="${bb.x}" y="${top - 6}" text-anchor="middle">PM</text>`
       for (const n of beat.notes) {
         const y = yOf(n.string)
         const label = fretLabel(n)
-        const w = Math.max(14, label.length * 8)
+        const w = halfBox(n) * 2
         const onCur = isCur && cursor!.string === n.string
         out += `<rect class="${onCur ? 't-cur' : 't-bg'}" x="${bb.x - w / 2}" y="${y - 7}" width="${w}" height="14" rx="3"/>`
         out += `<text class="${onCur ? 't-curtxt' : 't-num'}" x="${bb.x}" y="${y + 4.5}" text-anchor="middle">${label}</text>`
-        marks(n).forEach((mk, i) => (out += `<text class="t-mark" x="${bb.x + w / 2 + 2 + i * 6}" y="${y - 3}">${mk}</text>`))
       }
       if (isCur && !beat.notes.some(n => n.string === cursor!.string)) {
         out += `<rect class="t-cur" x="${bb.x - 7}" y="${yOf(cursor!.string) - 7}" width="14" height="14" rx="3"/>`
