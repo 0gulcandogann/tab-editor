@@ -10,6 +10,14 @@ import type { BeatBox, System } from './tabLayout'
 
 const r = (n: number) => Math.round(n * 10) / 10
 
+/**
+ * Fixed rows of the band above the top string, as distances above it. They never move while typing,
+ * and all of them clear a number box on the top string (which reaches 7 px above it).
+ */
+export const ROWS = { harmonic: 13, vibrato: 27, palmMute: 37, letRing: 47, bendTip: 56 }
+/** Horizontal gap between the arrows of notes bent together. */
+const CHORD_STEP = 10
+
 /** Text shown for a note's number. */
 export function fretLabel(n: Note): string {
   if (n.dead) return '×'
@@ -25,7 +33,7 @@ export const halfBox = (n: Note) => Math.max(14, fretLabel(n).length * 8) / 2
 const arrowUp = (x: number, y: number) => `<path class="t-head" d="M${r(x)} ${r(y)} L${r(x - 3.6)} ${r(y + 7)} L${r(x + 3.6)} ${r(y + 7)} Z"/>`
 const arrowDown = (x: number, y: number) => `<path class="t-head" d="M${r(x)} ${r(y)} L${r(x - 3.6)} ${r(y - 7)} L${r(x + 3.6)} ${r(y - 7)} Z"/>`
 function label(cls: string, x: number, y: number, text: string, anchor = 'middle'): string {
-  const frac = cls === 't-blbl' && text !== 'full' && text !== '2' ? ' t-frac' : ''
+  const frac = cls === 't-blbl' && text !== 'full' && text !== '2' ? ' t-bfrac' : ''
   return `<text class="${cls}${frac}" x="${r(x)}" y="${r(y)}" text-anchor="${anchor}">${text}</text>`
 }
 
@@ -39,12 +47,11 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
     return { bb, beat: m.voices[0]!.beats[bb.beat]! }
   })
   const sysRight = sys.measures.length ? sys.measures[sys.measures.length - 1]!.x + sys.measures[sys.measures.length - 1]!.width : 0
-  const peak = top - 34 // tip of a bend arrow
-  const vibY = top - 16
+  const peak = top - ROWS.bendTip
+  const vibY = top - ROWS.vibrato
   let out = ''
 
   // runs of P.M. and let ring: one label, a dashed line, an end tick
-  const hasPM = beats.some(p => p.beat.palmMute)
   const runs = (has: (b: Beat) => boolean, text: string, y: number) => {
     let i = 0
     while (i < beats.length) {
@@ -63,33 +70,38 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
       i = j + 1
     }
   }
-  runs(b => !!b.palmMute, 'P.M.', top - 6)
-  runs(b => b.notes.some(n => n.letRing), 'let ring', hasPM ? top - 26 : top - 6)
+  runs(b => !!b.palmMute, 'P.M.', top - ROWS.palmMute)
+  runs(b => b.notes.some(n => n.letRing), 'let ring', top - ROWS.letRing)
 
   beats.forEach(({ bb, beat }, i) => {
     const next = beats[i + 1]
-    // bends: an arrow per bent note, the label once over the highest one
+    // bends: an arrow per bent note, side by side; one label when they bend alike, else one each
     const bent = beat.notes.filter(n => n.bend && !n.dead).sort((a, b) => a.string - b.string)
+    const alike = new Set(bent.map(n => bendLabel(n.bend!.semitones))).size <= 1
     let bendEnd: number | null = null
     bent.forEach((n, k) => {
       const b = n.bend!
       const y = yOf(n.string)
-      const tip = peak + k * 14
-      const text = k === 0 ? label('t-blbl', b.pre ? bb.x : bb.x + halfBox(n) + 9, peak - 5, bendLabel(b.semitones)) : ''
+      const tip = peak
+      const arrowX = b.pre ? bb.x + k * CHORD_STEP : bb.x + halfBox(n) + 9 + k * CHORD_STEP
+      const text = alike
+        ? (k === 0 ? label('t-blbl', arrowX + ((bent.length - 1) * CHORD_STEP) / 2, peak - 5, bendLabel(b.semitones)) : '')
+        : label('t-blbl', arrowX, peak - 5 - k * 12, bendLabel(b.semitones))
       if (b.pre) {
-        out += `<line class="t-prebend" x1="${r(bb.x)}" x2="${r(bb.x)}" y1="${r(y - 8)}" y2="${r(tip + 7)}"/>` + arrowUp(bb.x, tip) + text
-        bendEnd = bb.x
+        const px = arrowX
+        out += `<line class="t-prebend" x1="${r(px)}" x2="${r(px)}" y1="${r(y - 8)}" y2="${r(tip + 7)}"/>` + arrowUp(px, tip) + text
+        bendEnd = px
         if (b.release) {
-          const rx = bb.x + 18
-          out += `<path class="t-release" d="M${r(bb.x + 1)} ${r(tip + 2)} C${r(bb.x + 8)} ${r(tip + 2)}, ${r(rx)} ${r(tip + 10)}, ${r(rx)} ${r(y - 16)}"/>` + arrowDown(rx, y - 9)
+          const rx = px + 18
+          out += `<path class="t-release" d="M${r(px + 1)} ${r(tip + 2)} C${r(px + 8)} ${r(tip + 2)}, ${r(rx)} ${r(tip + 10)}, ${r(rx)} ${r(y - 16)}"/>` + arrowDown(rx, y - 9)
         }
         return
       }
       const x0 = bb.x + halfBox(n)
-      const ex = x0 + 9
+      const ex = arrowX
       const up = `M${r(x0)} ${r(y)} C${r(x0 + 6)} ${r(y)}, ${r(ex)} ${r(y - 6)}, ${r(ex)} ${r(tip + 7)}`
       if (b.release) {
-        const rx = bb.x + 27
+        const rx = ex + 11
         out += `<path class="t-bend-release" d="${up} M${r(ex + 1)} ${r(tip + 2)} C${r(ex + 8)} ${r(tip + 2)}, ${r(rx)} ${r(tip + 10)}, ${r(rx)} ${r(y - 16)}"/>` + arrowUp(ex, tip) + arrowDown(rx, y - 9) + text
       } else {
         out += `<path class="t-bend" d="${up}"/>` + arrowUp(ex, tip) + text
@@ -100,13 +112,13 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
     // vibrato: a wavy line over the beat, starting at the bend's arrow head when it bends
     if (beat.notes.some(n => n.vibrato)) {
       const x1 = bendEnd !== null ? bendEnd + 3 : bb.x - bb.width / 2 + 4
-      const x2 = Math.max(x1 + 16, bb.x + bb.width / 2 - 2)
+      const x2 = bendEnd !== null ? Math.min(x1 + 16, bb.x + bb.width / 2 + 2) : Math.max(x1 + 16, bb.x + bb.width / 2 - 2)
       let d = `M${r(x1)} ${r(vibY)}`
       for (let x = x1; x + 8 <= x2 + 0.01; x += 8) d += ' q2 -4 4 0 q2 4 4 0'
       out += `<path class="t-vib" d="${d}"/>`
     }
 
-    if (beat.notes.some(n => n.harmonic)) out += label('t-nh', bb.x, top - 6, 'N.H.')
+    if (beat.notes.some(n => n.harmonic)) out += label('t-nh', bb.x, top - ROWS.harmonic + 3.5, 'N.H.')
 
     const prev = beats[i - 1]
     for (const n of beat.notes) {

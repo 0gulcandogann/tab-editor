@@ -4,7 +4,7 @@ import type { Beat } from '../../src/core/model'
 import { scoreWith } from './helpers'
 
 test('constants', () => {
-  expect(TAB).toEqual({ stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: 62 })
+  expect(TAB).toEqual({ stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: 80 })
 })
 
 test('measures wrap into a second system when width is too small', () => {
@@ -73,6 +73,6 @@ test('a measure is as wide as the sum of its beats, so a bend can push a measure
 
 test('the tab staff starts TECH_BAND below the notation block', () => {
   const sys = layoutTab(scoreWith(1, 4), 2000).systems[0]!
-  expect(TECH_BAND).toBe(62)
+  expect(TECH_BAND).toBe(80)
   expect(tabTop(sys)).toBe(sys.y + NOTATION_BLOCK + TECH_BAND)
 })

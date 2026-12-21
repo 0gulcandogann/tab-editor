@@ -66,3 +66,9 @@ test('bend labels and the B cycle order', () => {
   expect(bendLabel(1.5)).toBe('½')
   expect([...BEND_STEPS]).toEqual([2, 1, 0.5, 3, 4])
 })
+
+test('toggleSlide on a slide-out note turns it into a slide to the next note', () => {
+  const { s, at } = withNote()
+  const out = applyEdit(s, { type: 'setSlides', ...at, slideIn: false, slide: 'out' })
+  expect(noteOf(applyEdit(out, { type: 'toggleSlide', ...at })).slide).toBe('to-next')
+})

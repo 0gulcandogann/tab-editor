@@ -16,7 +16,7 @@ export function clampWidths(w: PanelWidths, total: number): PanelWidths {
   let right = fit(w.right, 'right')
   let over = left + right + PANEL_LIMITS.middleMin - total
   if (over > 0) {
-    // take from the wider panel's spare room first, then the other's
+    // shrink both panels in proportion to the room each has above its minimum
     const spareL = left - PANEL_LIMITS.left.min, spareR = right - PANEL_LIMITS.right.min
     const fromR = Math.min(spareR, Math.max(over - spareL, Math.ceil(over * spareR / Math.max(1, spareL + spareR))))
     right -= fromR
@@ -42,12 +42,14 @@ export function loadWidths(storage: Pick<Storage, 'getItem'>): PanelWidths {
 
 export function mountPanels(body: HTMLElement, deps: { storage: Storage; onResize(): void; signal: AbortSignal }): void {
   const { signal } = deps
-  let widths = loadWidths(deps.storage)
+  /** what the user chose; what is shown is this fitted to the window */
+  let pref = loadWidths(deps.storage)
+  let widths = pref
   let queued = false
   const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f: () => void) => setTimeout(f, 16)
   const total = () => body.clientWidth || Number.POSITIVE_INFINITY
   const apply = () => {
-    widths = clampWidths(widths, total())
+    widths = clampWidths(pref, total())
     body.style.setProperty('--left', `${widths.left}px`)
     body.style.setProperty('--right', `${widths.right}px`)
     if (!queued) {
@@ -55,7 +57,8 @@ export function mountPanels(body: HTMLElement, deps: { storage: Storage; onResiz
       raf(() => { queued = false; if (!signal.aborted) deps.onResize() })
     }
   }
-  const save = () => { try { deps.storage.setItem(PANELS_KEY, JSON.stringify(widths)) } catch { /* storage full or blocked */ } }
+  const save = () => { try { deps.storage.setItem(PANELS_KEY, JSON.stringify(pref)) } catch { /* storage full or blocked */ } }
+  const set = (side: 'left' | 'right', w: number) => { pref = { ...pref, [side]: fit(w, side) }; apply() }
 
   for (const side of ['left', 'right'] as const) {
     const h = document.createElement('div')
@@ -78,8 +81,7 @@ export function mountPanels(body: HTMLElement, deps: { storage: Storage; onResiz
     }, { signal })
     h.addEventListener('pointermove', e => {
       if (!start) return
-      widths = { ...widths, [side]: start.w + sign * (e.clientX - start.x) }
-      apply()
+      set(side, start.w + sign * (e.clientX - start.x))
     }, { signal })
     const end = () => {
       if (!start) return
@@ -90,8 +92,7 @@ export function mountPanels(body: HTMLElement, deps: { storage: Storage; onResiz
     h.addEventListener('pointerup', end, { signal })
     h.addEventListener('pointercancel', end, { signal })
     h.addEventListener('dblclick', () => {
-      widths = { ...widths, [side]: PANEL_LIMITS[side].def }
-      apply()
+      set(side, PANEL_LIMITS[side].def)
       save()
     }, { signal })
     h.addEventListener('keydown', e => {
@@ -99,8 +100,7 @@ export function mountPanels(body: HTMLElement, deps: { storage: Storage; onResiz
       e.preventDefault()
       e.stopPropagation() // the editor must not move its cursor
       const dir = e.key === 'ArrowRight' ? 1 : -1
-      widths = { ...widths, [side]: widths[side] + sign * dir * STEP }
-      apply()
+      set(side, widths[side] + sign * dir * STEP)
       save()
     }, { signal })
   }

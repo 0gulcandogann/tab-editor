@@ -78,3 +78,16 @@ test('the tab is laid out again after a resize', async () => {
   await frame()
   expect(resizes()).toBeGreaterThan(0)
 })
+
+test('a narrow window shrinks the panels on screen but keeps the saved preference', () => {
+  const { body, handle, width, store } = setup(memory({ [PANELS_KEY]: JSON.stringify({ left: 300, right: 400 }) }))
+  Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 900 })
+  window.dispatchEvent(new Event('resize'))
+  expect(width('left') + width('right')).toBeLessThanOrEqual(900 - PANEL_LIMITS.middleMin)
+  // a key on the left handle saves the left width, and the right panel's preference stays 400
+  handle('left').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))
+  expect(JSON.parse(store.getItem(PANELS_KEY)!).right).toBe(400)
+  Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 2000 })
+  window.dispatchEvent(new Event('resize'))
+  expect(width('right')).toBe(400)
+})

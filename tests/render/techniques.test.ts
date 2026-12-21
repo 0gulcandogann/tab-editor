@@ -133,3 +133,56 @@ test('a slide in is not drawn when the previous note already slides into this on
   expect(count(out, 'class="t-slide"')).toBe(1)
   expect(count(out, 'class="t-slidein"')).toBe(0)
 })
+
+// ---- review fixes: fixed rows in the band, chords, widths
+import { tabTop, beatWidth } from '../../src/render/tabLayout'
+const topOf = (s: Score) => tabTop(layoutTab(s, 3000).systems[0]!)
+const labelY = (out: string, text: string) => {
+  const m = new RegExp(`y="([\\d.]+)"[^>]*>${text.replace('.', '\\.')}<`).exec(out)
+  return m ? Number(m[1]) : NaN
+}
+
+test('P.M., let ring, N.H. and vibrato sit on their own rows, clear of a top-string number box', () => {
+  const s = song([
+    beat([{ string: 0, fret: 0 }, { string: 5, fret: 0 }], { palmMute: true }),
+    beat([{ string: 0, fret: 12, harmonic: true, letRing: true, vibrato: true }]),
+  ])
+  const top = topOf(s)
+  const out = svg(s)
+  const ys = { pm: labelY(out, 'P.M.'), lr: labelY(out, 'let ring'), nh: labelY(out, 'N.H.') }
+  for (const y of Object.values(ys)) expect(y).toBeLessThanOrEqual(top - 9)
+  expect(new Set(Object.values(ys)).size).toBe(3)
+  // the P.M. line is drawn after the number boxes would not matter: it is above them
+  const lineY = Number(/class="t-ext"[^>]*y1="([\d.]+)"/.exec(out)?.[1] ?? NaN)
+  expect(Number.isNaN(lineY) || lineY < top - 9).toBe(true)
+})
+
+test('the let ring row does not move when P.M. appears elsewhere in the system', () => {
+  const ring = beat([{ string: 3, fret: 2, letRing: true }])
+  const a = svg(song([ring, beat([{ string: 5, fret: 0 }])]))
+  const b = svg(song([ring, beat([{ string: 5, fret: 0 }], { palmMute: true })]))
+  expect(labelY(a, 'let ring')).toBe(labelY(b, 'let ring'))
+})
+
+test('a chord bent by different amounts shows each amount, on separate arrows', () => {
+  const out = svg(song([beat([{ string: 1, fret: 8, bend: { semitones: 1 } }, { string: 2, fret: 9, bend: { semitones: 2 } }])]))
+  expect(texts(out, 't-blbl')).toEqual(['½', 'full'])
+  const xs = [...out.matchAll(/class="t-bend" d="M[\d.]+ [\d.]+ C[\d.]+ [\d.]+, ([\d.]+)/g)].map(m => Number(m[1]))
+  expect(new Set(xs).size).toBe(2)
+})
+
+test('a two-digit ghost or harmonic beat is wide enough for its box', () => {
+  expect(beatWidth(beat([{ string: 0, fret: 12, ghost: true }]))).toBeGreaterThanOrEqual(32 + 8)
+  expect(beatWidth(beat([{ string: 0, fret: 5, ghost: true }]))).toBe(30)
+})
+
+test('a vibrato after a bend stays inside its beat', () => {
+  const s = song([beat([{ string: 1, fret: 12, bend: { semitones: 2 }, vibrato: true }]), beat([{ string: 1, fret: 10, vibrato: true }])])
+  const layout = layoutTab(s, 3000)
+  const [b0, b1] = layout.systems[0]!.beats
+  const out = renderTabSvg(s, layout, null)
+  const firstVib = /class="t-vib" d="M([\d.]+) [\d.]+((?: q2 -4 4 0 q2 4 4 0)+)"/.exec(out)!
+  const end = Number(firstVib[1]) + (firstVib[2]!.match(/q2 -4/g)!.length * 8)
+  expect(end).toBeLessThanOrEqual(b0!.x + b0!.width / 2 + 2)
+  expect(end).toBeLessThan(b1!.x - b1!.width / 2 + 4)
+})

@@ -32,6 +32,11 @@ function withoutAtRules(text: string): string {
 }
 
 /** The score rules of styles.css (svg.tab, .t-*, .n-*, .s-*) with every variable resolved to a plain colour. */
+/** The app's score styles, with the light theme's colours resolved, for exported images. */
+export function exportStyles(): string {
+  return scoreStyle()
+}
+
 function scoreStyle(): string {
   const vars = lightVars()
   const rules = [...withoutAtRules(css.replace(/\/\*[\s\S]*?\*\//g, '')).matchAll(/([^{}]+)\{([^}]*)\}/g)]

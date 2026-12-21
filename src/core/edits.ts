@@ -159,7 +159,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
     case 'toggleSlide': {
       const n = noteOf(s, edit.measureId, edit.beat, edit.string)
       if (!n) break
-      if (n.slide) delete n.slide
+      if (n.slide === 'to-next') delete n.slide
       else n.slide = 'to-next'
       break
     }

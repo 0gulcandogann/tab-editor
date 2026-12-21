@@ -2,6 +2,7 @@ import { measureFill } from '../core/duration'
 import type { Beat, Score, TimeSig } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { NOTATION, NOTATION_BLOCK } from '../notation/geometry'
+import { halfBox } from './techniques'
 
 export interface BeatBox { ref: number; beat: number; x: number; width: number }
 export interface MeasureBox {
@@ -13,15 +14,20 @@ export interface System { y: number; measures: MeasureBox[]; beats: BeatBox[]; f
 export interface TabLayout { width: number; height: number; systems: System[] }
 
 /** The band above the top string for bend arrows, their labels and the P.M. / let ring / vibrato lines. */
-export const TECH_BAND = 62
+export const TECH_BAND = 80
 export const TAB = { stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: TECH_BAND }
 
 /** A beat is wider when a mark needs room: a bend arrow, a slide line or a hammer-on arc. */
 export function beatWidth(beat: Beat): number {
   let w = TAB.beatWidth
   for (const n of beat.notes) {
-    if (n.bend && (n.bend.release || n.bend.pre)) return 52
-    if (n.bend || n.slide === 'to-next' || n.hammerPull) w = 44
+    // a bend followed by a vibrato needs room for the wave after the arrow
+    if (n.bend && n.vibrato) w = Math.max(w, 72)
+    if (n.bend && (n.bend.release || n.bend.pre)) w = Math.max(w, 52)
+    if (n.bend || n.slide === 'to-next' || n.hammerPull) w = Math.max(w, 44)
+    // a wide number box such as (12) or ‹12›
+    const box = halfBox(n) * 2
+    if (box > 24) w = Math.max(w, box + 10)
   }
   return w
 }

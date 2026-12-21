@@ -46,3 +46,8 @@ test('systemSvgs gives one standalone SVG per system, for printing', () => {
   }
   expect(parts.join('')).toContain('>5<')
 })
+
+test('the larger fraction size of bend labels is kept in exported images', async () => {
+  const { exportStyles } = await import('../../src/render/exportSvg')
+  expect(exportStyles()).toMatch(/\.t-bfrac\s*\{[^}]*font-size:\s*13px/)
+})
