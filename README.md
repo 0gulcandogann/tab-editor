@@ -29,7 +29,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 ## Features
 
 - **Notation and tab together.** Note heads, stems, beams, rests, ties, triplets and accidentals are drawn from what you type, in any time signature (4/4, 6/8, 7/8, 9/8…) and key.
-- **Techniques.** Palm mute, hammer-on and pull-off, slides, bends, vibrato, dead notes and ties.
+- **Techniques**, drawn the way guitar tab usually shows them: bends with their amount (¼, ½, full, 1½, 2), bend and release, pre-bends, hammer-ons and pull-offs, slides, vibrato, palm mute and let ring, dead and ghost notes, natural harmonics and ties.
 - **Tunings.** Standard E, Drop D, D Standard, Drop C and C Standard. The tab keeps your fret numbers when you change tuning; the notation is redrawn.
 - **Sections.** Split a song into Intro, Verse, Riff and so on. A section can be placed more than once and the copies stay linked: fix a note in one and it changes in all of them. Repeats such as ×2 are drawn with repeat signs instead of being written out.
 - **Selection.** Select bars, then copy, cut, paste or delete them, or turn them into a section of their own.
@@ -97,10 +97,15 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `R` | Turn the beat into a rest |
 | `P` | Palm mute |
 | `H` | Hammer-on or pull-off |
-| `S` | Slide |
-| `B` | Bend |
+| `S` | Slide to the next note |
+| `Shift` + `S` | Slide in, slide out, off |
+| `B` | Bend: full, ½, ¼, 1½, 2, off |
+| `Shift` + `B` | Bend and release, pre-bend, plain bend |
 | `V` | Vibrato |
 | `X` | Dead note |
+| `G` | Ghost note |
+| `I` | Let ring |
+| `N` | Natural harmonic |
 | `L` | Tie to the previous note |
 | `Ctrl` + `Enter` | Add a bar after this one |
 | `Ctrl` + `Backspace` | Delete the bar |
@@ -114,6 +119,8 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `Ctrl` + `K` | Command palette |
 
 On macOS, use `Cmd` where the table says `Ctrl`.
+
+The sections panel on the left and the plugins panel on the right can be resized by dragging their inner edge. Double-click the edge to reset it.
 
 ## Build from source
 

@@ -55,8 +55,11 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
       const x2 = beats[j]!.bb.x + beats[j]!.bb.width / 2 - 3
       const lineFrom = x1 + text.length * 6 + 6
       out += label('t-extlbl', x1, y + 3.5, text, 'start')
-      if (x2 > lineFrom) out += `<line class="t-ext" x1="${r(lineFrom)}" x2="${r(x2)}" y1="${r(y)}" y2="${r(y)}"/>`
-      out += `<line class="t-tick" x1="${r(Math.max(x2, lineFrom))}" x2="${r(Math.max(x2, lineFrom))}" y1="${r(y - 4)}" y2="${r(y + 4)}"/>`
+      // a run too short for its line shows the label alone
+      if (x2 > lineFrom + 6) {
+        out += `<line class="t-ext" x1="${r(lineFrom)}" x2="${r(x2)}" y1="${r(y)}" y2="${r(y)}"/>`
+        out += `<line class="t-tick" x1="${r(x2)}" x2="${r(x2)}" y1="${r(y - 4)}" y2="${r(y + 4)}"/>`
+      }
       i = j + 1
     }
   }
@@ -105,6 +108,7 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
 
     if (beat.notes.some(n => n.harmonic)) out += label('t-nh', bb.x, top - 6, 'N.H.')
 
+    const prev = beats[i - 1]
     for (const n of beat.notes) {
       const y = yOf(n.string)
       const hb = halfBox(n)
@@ -122,7 +126,8 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
         out += `<line class="t-slide" x1="${r(bb.x + hb + 1)}" y1="${r(y + (rising ? 4 : -4))}" x2="${r(endX - 1)}" y2="${r(y + (rising ? -4 : 4))}"/>`
       }
       if (n.slide === 'out') out += `<line class="t-slideout" x1="${r(bb.x + hb + 2)}" y1="${r(y - 2)}" x2="${r(bb.x + hb + 12)}" y2="${r(y + 6)}"/>`
-      if (n.slideIn) out += `<line class="t-slidein" x1="${r(bb.x - hb - 12)}" y1="${r(y + 6)}" x2="${r(bb.x - hb - 2)}" y2="${r(y - 2)}"/>`
+      const slidIntoFromPrev = prev?.beat.notes.some(m => m.string === n.string && m.slide === 'to-next')
+      if (n.slideIn && !slidIntoFromPrev) out += `<line class="t-slidein" x1="${r(bb.x - hb - 12)}" y1="${r(y + 6)}" x2="${r(bb.x - hb - 2)}" y2="${r(y - 2)}"/>`
     }
   })
   return out

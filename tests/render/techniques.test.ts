@@ -120,3 +120,16 @@ test('a note with every technique set renders without throwing', () => {
   expect(svg(song([beat([all])]))).toContain('t-slur')
   expect(svg(song([beat([{ ...all, dead: false }])]))).toContain('t-blbl')
 })
+
+test('a one-beat let ring or P.M. shows only its label, with no line or tick', () => {
+  const out = svg(song([beat([{ string: 5, fret: 0, letRing: true }]), beat([{ string: 5, fret: 3 }])]))
+  expect(texts(out, 't-extlbl')).toEqual(['let ring'])
+  expect(count(out, 'class="t-ext"')).toBe(0)
+  expect(count(out, 'class="t-tick"')).toBe(0)
+})
+
+test('a slide in is not drawn when the previous note already slides into this one', () => {
+  const out = svg(song([beat([{ string: 3, fret: 9, slide: 'to-next' }]), beat([{ string: 3, fret: 5, slideIn: true }])]))
+  expect(count(out, 'class="t-slide"')).toBe(1)
+  expect(count(out, 'class="t-slidein"')).toBe(0)
+})
