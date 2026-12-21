@@ -1,9 +1,9 @@
 import { measureFill } from '../core/duration'
-import type { Score, TimeSig } from '../core/model'
+import type { Beat, Score, TimeSig } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { NOTATION, NOTATION_BLOCK } from '../notation/geometry'
 
-export interface BeatBox { ref: number; beat: number; x: number }
+export interface BeatBox { ref: number; beat: number; x: number; width: number }
 export interface MeasureBox {
   ref: number; x: number; width: number; showTimeSig: boolean; fill: 'under' | 'full' | 'over'
   /** first / last measure of its placement, and that placement's repeat count */
@@ -12,7 +12,19 @@ export interface MeasureBox {
 export interface System { y: number; measures: MeasureBox[]; beats: BeatBox[]; first: boolean }
 export interface TabLayout { width: number; height: number; systems: System[] }
 
-export const TAB = { stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: 30 }
+/** The band above the top string for bend arrows, their labels and the P.M. / let ring / vibrato lines. */
+export const TECH_BAND = 62
+export const TAB = { stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: TECH_BAND }
+
+/** A beat is wider when a mark needs room: a bend arrow, a slide line or a hammer-on arc. */
+export function beatWidth(beat: Beat): number {
+  let w = TAB.beatWidth
+  for (const n of beat.notes) {
+    if (n.bend && (n.bend.release || n.bend.pre)) return 52
+    if (n.bend || n.slide === 'to-next' || n.hammerPull) w = 44
+  }
+  return w
+}
 export const TIME_SIG_WIDTH = 28
 /** Extra width on each side of a repeated placement for the repeat sign. */
 export const REPEAT_PAD = 10
@@ -59,7 +71,8 @@ export function layoutTab(score: Score, width: number): TabLayout {
     const repeat = score.songOrder.find(p => p.id === r.placementId)?.repeat ?? 1
     const padL = repeat > 1 && placementStart ? REPEAT_PAD : 0
     const padR = repeat > 1 && placementEnd ? REPEAT_PAD : 0
-    const w = 2 * TAB.measurePad + beats.length * TAB.beatWidth + (showTimeSig ? TIME_SIG_WIDTH : 0) + padL + padR
+    const widths = beats.map(beatWidth)
+    const w = 2 * TAB.measurePad + widths.reduce((a, b) => a + b, 0) + (showTimeSig ? TIME_SIG_WIDTH : 0) + padL + padR
 
     if (!sys || (sys.measures.length > 0 && x + w > width)) {
       sys = { y: systems.length * (sysH + TAB.systemGap), measures: [], beats: [], first: systems.length === 0 }
@@ -68,7 +81,11 @@ export function layoutTab(score: Score, width: number): TabLayout {
     }
     sys.measures.push({ ref: i, x, width: w, showTimeSig, fill: measureFill(measure, ts), placementStart, placementEnd, repeat })
     const beatStart = x + padL + TAB.measurePad + (showTimeSig ? TIME_SIG_WIDTH : 0)
-    beats.forEach((_, b) => sys!.beats.push({ ref: i, beat: b, x: beatStart + b * TAB.beatWidth + TAB.beatWidth / 2 }))
+    let bx = beatStart
+    widths.forEach((bw, b) => {
+      sys!.beats.push({ ref: i, beat: b, x: bx + bw / 2, width: bw })
+      bx += bw
+    })
     x += w
   })
 
