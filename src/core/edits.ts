@@ -1,7 +1,8 @@
 import { emptyMeasure, restBeat, type Beat, type Duration, type Measure, type Note, type Placement, type Score, type Section, type TimeSig } from './model'
 import { effectiveTimeSig, readingOrder } from './order'
 
-export type NoteFlag = 'hammerPull' | 'vibrato' | 'dead' | 'tieFromPrev' | 'letRing'
+export type NoteFlag = 'hammerPull' | 'vibrato' | 'dead' | 'tieFromPrev' | 'letRing' | 'ghost' | 'harmonic'
+export type Bend = NonNullable<Note['bend']>
 
 export type Edit =
   | { type: 'setNote'; measureId: string; beat: number; string: number; fret: number }
@@ -12,6 +13,8 @@ export type Edit =
   | { type: 'toggleNoteFlag'; measureId: string; beat: number; string: number; flag: NoteFlag }
   | { type: 'toggleSlide'; measureId: string; beat: number; string: number }
   | { type: 'toggleBend'; measureId: string; beat: number; string: number }
+  | { type: 'setBend'; measureId: string; beat: number; string: number; bend: Bend | null }
+  | { type: 'setSlides'; measureId: string; beat: number; string: number; slideIn: boolean; slide: 'out' | 'to-next' | null }
   | { type: 'togglePalmMute'; measureId: string; beat: number }
   | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
   | { type: 'setTuning'; tuning: number[] }
@@ -32,6 +35,17 @@ export type Edit =
   | { type: 'replaceMeasures'; sectionId: string; from: number; count: number; pasteId: string; measures: Measure[] }
 
 export const MAX_FRET = 24
+
+/** The B key's bend amounts in semitones, in cycle order: full, ½, ¼, 1½, 2. */
+export const BEND_STEPS = [2, 1, 0.5, 3, 4] as const
+const BEND_LABELS: [number, string][] = [[0.5, '¼'], [1, '½'], [2, 'full'], [3, '1½'], [4, '2']]
+
+/** How a bend is labelled over its arrow: the nearest of ¼ ½ full 1½ 2. */
+export function bendLabel(semitones: number): string {
+  let best = BEND_LABELS[0]!
+  for (const l of BEND_LABELS) if (Math.abs(l[0] - semitones) < Math.abs(best[0] - semitones)) best = l
+  return best[1]
+}
 
 function measureOf(score: Score, id: string): Measure {
   const m = score.measures.find(x => x.id === id)
@@ -154,6 +168,24 @@ export function applyEdit(score: Score, edit: Edit): Score {
       if (!n) break
       if (n.bend) delete n.bend
       else n.bend = { semitones: 2 }
+      break
+    }
+    case 'setBend': {
+      const n = noteOf(s, edit.measureId, edit.beat, edit.string)
+      if (!n) break
+      if (!edit.bend) { delete n.bend; break }
+      const { semitones, release, pre } = edit.bend
+      if (!(semitones > 0 && semitones <= 4)) throw new RangeError(`bend of ${semitones} semitones`)
+      n.bend = { semitones, ...(release ? { release: true } : {}), ...(pre ? { pre: true } : {}) }
+      break
+    }
+    case 'setSlides': {
+      const n = noteOf(s, edit.measureId, edit.beat, edit.string)
+      if (!n) break
+      if (edit.slideIn) n.slideIn = true
+      else delete n.slideIn
+      if (edit.slide) n.slide = edit.slide
+      else delete n.slide
       break
     }
     case 'togglePalmMute': {

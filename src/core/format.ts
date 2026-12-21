@@ -40,15 +40,17 @@ function duration(v: unknown, where: string): Duration {
 function note(v: unknown, where: string, strings: number): Note {
   const o = obj(v, `${where}: note`)
   const n: Note = { string: int(o.string, `${where}: string`, 0, strings - 1), fret: int(o.fret, `${where}: fret`, 0, MAX_FRET) }
-  for (const f of ['tieFromPrev', 'hammerPull', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic'] as const) if (bool(o[f])) n[f] = true
+  for (const f of ['tieFromPrev', 'hammerPull', 'slideIn', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic'] as const) if (bool(o[f])) n[f] = true
   if (o.slide !== undefined) {
     if (o.slide !== 'in' && o.slide !== 'out' && o.slide !== 'to-next') fail(`${where}: unknown slide "${String(o.slide)}"`)
-    n.slide = o.slide as Note['slide']
+    // files before slideIn existed wrote a slide into the note as slide: 'in'
+    if (o.slide === 'in') n.slideIn = true
+    else n.slide = o.slide as Note['slide']
   }
   if (o.bend !== undefined) {
     const b = obj(o.bend, `${where}: bend`)
     const semis = typeof b.semitones === 'number' && b.semitones > 0 && b.semitones <= 4 ? b.semitones : fail(`${where}: bend must be 0–4 semitones`)
-    n.bend = { semitones: semis, ...(bool(b.release) ? { release: true } : {}) }
+    n.bend = { semitones: semis, ...(bool(b.release) ? { release: true } : {}), ...(bool(b.pre) ? { pre: true } : {}) }
   }
   return n
 }

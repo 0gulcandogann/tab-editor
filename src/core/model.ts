@@ -19,9 +19,14 @@ export interface Note {
   /** relative to the capo */
   fret: number
   tieFromPrev?: boolean
+  /** an arc to the next note on this string (H or P by the fret change) */
   hammerPull?: boolean
-  slide?: 'in' | 'out' | 'to-next'
-  bend?: { semitones: number; release?: boolean }
+  /** slides into this note from below */
+  slideIn?: boolean
+  /** slides out downwards, or on to the next note on this string */
+  slide?: 'out' | 'to-next'
+  /** semitones: 0.5 = ¼, 1 = ½, 2 = full, 3 = 1½, 4 = 2 */
+  bend?: { semitones: number; release?: boolean; pre?: boolean }
   vibrato?: boolean
   dead?: boolean
   ghost?: boolean
