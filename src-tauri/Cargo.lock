@@ -3705,7 +3705,7 @@ dependencies = [
 
 [[package]]
 name = "tab-editor"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anthropic",
  "base64 0.23.1",
