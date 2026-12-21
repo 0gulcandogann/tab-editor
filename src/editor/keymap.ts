@@ -1,4 +1,4 @@
-import { applyEdit, MAX_FRET, type Edit, type NoteFlag } from '../core/edits'
+import { applyEdit, BEND_STEPS, MAX_FRET, type Edit, type NoteFlag } from '../core/edits'
 import { measureFill } from '../core/duration'
 import { newId, type Beat, type Duration, type DurationValue, type Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
@@ -33,7 +33,7 @@ export interface KeyResult {
   mergeWithPrevious: boolean
 }
 
-const FLAG_KEYS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev' }
+const FLAG_KEYS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev', g: 'ghost', i: 'letRing', n: 'harmonic' }
 
 function beatsAt(score: Score, ref: number): Beat[] {
   const r = readingOrder(score)[ref]
@@ -177,6 +177,7 @@ function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | nul
   }
 
   const letter = k.key.length === 1 ? k.key.toLowerCase() : ''
+  const note = beat.notes.find(n => n.string === cursor.string)
   switch (letter) {
     case 't': {
       const { tuplet, ...rest } = beat.duration
@@ -186,10 +187,28 @@ function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | nul
       return done(beat.notes.map(n => ({ type: 'clearNote', ...at, string: n.string }) as Edit))
     case 'p':
       return done([{ type: 'togglePalmMute', ...at }])
-    case 's':
-      return done([{ type: 'toggleSlide', ...at, string: cursor.string }])
-    case 'b':
-      return done([{ type: 'toggleBend', ...at, string: cursor.string }])
+    case 's': {
+      if (!k.shift) return done([{ type: 'toggleSlide', ...at, string: cursor.string }])
+      if (!note) return done([])
+      // slide in → slide out → off; slide on to the next note is kept, and then only slide in toggles
+      if (note.slide === 'to-next') return done([{ type: 'setSlides', ...at, string: cursor.string, slideIn: !note.slideIn, slide: 'to-next' }])
+      if (note.slideIn) return done([{ type: 'setSlides', ...at, string: cursor.string, slideIn: false, slide: 'out' }])
+      if (note.slide === 'out') return done([{ type: 'setSlides', ...at, string: cursor.string, slideIn: false, slide: null }])
+      return done([{ type: 'setSlides', ...at, string: cursor.string, slideIn: true, slide: null }])
+    }
+    case 'b': {
+      if (!note) return done([])
+      const b = note.bend
+      if (k.shift) {
+        // bend → bend and release → pre-bend → bend
+        if (!b) return done([])
+        const next = b.release ? { semitones: b.semitones, pre: true } : b.pre ? { semitones: b.semitones } : { semitones: b.semitones, release: true }
+        return done([{ type: 'setBend', ...at, string: cursor.string, bend: next }])
+      }
+      const i = b ? (BEND_STEPS as readonly number[]).indexOf(b.semitones) : -1
+      const semis = b ? (i >= 0 ? BEND_STEPS[i + 1] : BEND_STEPS[0]) : BEND_STEPS[0]
+      return done([{ type: 'setBend', ...at, string: cursor.string, bend: semis === undefined ? null : { ...b, semitones: semis } }])
+    }
   }
   const flag = FLAG_KEYS[letter]
   if (flag) return done([{ type: 'toggleNoteFlag', ...at, string: cursor.string, flag }])

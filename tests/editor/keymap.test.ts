@@ -248,3 +248,64 @@ test('Ctrl+G splits and the cursor lands in the new section', () => {
   expect(readingOrder(s)[1]!.sectionId).toBe(s.sections[1]!.id)
   expect(run(bars(3), [ctrl('g')]).last).toEqual([])
 })
+
+const noteAt = (s: Score) => beatsAt(s, 0)[0]!.notes.find(n => n.string === 0)
+const seven = () => run(createScore(), [key('7')]).s
+
+test('B cycles full → ½ → ¼ → 1½ → 2 → off, one edit each', () => {
+  let s = seven()
+  const seen: unknown[] = []
+  for (let i = 0; i < 6; i++) {
+    const r = run(s, [key('b')])
+    expect(r.last).toHaveLength(1)
+    s = r.s
+    seen.push(noteAt(s)!.bend?.semitones ?? null)
+  }
+  expect(seen).toEqual([2, 1, 0.5, 3, 4, null])
+})
+
+test('Shift+B cycles bend → release → pre-bend on a bent note; on a note without a bend it does nothing', () => {
+  let s = run(seven(), [key('b'), key('b')]).s // ½
+  const styles: unknown[] = []
+  for (let i = 0; i < 3; i++) {
+    s = run(s, [key('B', 0, { shift: true })]).s
+    const b = noteAt(s)!.bend!
+    styles.push([b.semitones, !!b.release, !!b.pre])
+  }
+  expect(styles).toEqual([[1, true, false], [1, false, true], [1, false, false]])
+  const plain = run(seven(), [key('B', 0, { shift: true })])
+  expect(plain.last).toEqual([])
+  expect(noteAt(plain.s)!.bend).toBeUndefined()
+})
+
+test('Shift+S cycles slide in → slide out → off and keeps slide to the next note', () => {
+  let s = run(seven(), [key('s')]).s
+  const seen: unknown[] = []
+  for (let i = 0; i < 3; i++) {
+    s = run(s, [key('S', 0, { shift: true })]).s
+    const n = noteAt(s)!
+    seen.push([!!n.slideIn, n.slide ?? null])
+  }
+  // slide to the next note stays; with it there is no slide out, so Shift+S only toggles slide in
+  expect(seen).toEqual([[true, 'to-next'], [false, 'to-next'], [true, 'to-next']])
+  // on a note without slide to the next: in → out → off
+  let t = seven()
+  const plain: unknown[] = []
+  for (let i = 0; i < 3; i++) {
+    t = run(t, [key('S', 0, { shift: true })]).s
+    const n = noteAt(t)!
+    plain.push([!!n.slideIn, n.slide ?? null])
+  }
+  expect(plain).toEqual([[true, null], [false, 'out'], [false, null]])
+})
+
+test('G, I and N toggle ghost, let ring and harmonic', () => {
+  const s = run(seven(), [key('g'), key('i'), key('n')]).s
+  expect(noteAt(s)).toMatchObject({ ghost: true, letRing: true, harmonic: true })
+})
+
+test('on an empty string B, Shift+B and Shift+S do nothing and add no edit', () => {
+  for (const k of [key('b'), key('B', 0, { shift: true }), key('S', 0, { shift: true })]) {
+    expect(run(createScore(), [k]).last).toEqual([])
+  }
+})

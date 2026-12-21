@@ -307,3 +307,13 @@ test('a paste that something else already took (an image for a panel) does not p
   }
   expect(firstFrets(root)).toEqual(['1', '2'])
 })
+
+test('the bend button shows the amount of the cursor note; ghost, let ring and harmonic buttons exist', () => {
+  const { root } = mount()
+  const bendBtn = () => root.querySelector<HTMLButtonElement>('.toolbar [data-key="b"]')!.textContent
+  expect(bendBtn()).toBe('b bend')
+  press('7')
+  press('b'); expect(bendBtn()).toBe('b full')
+  press('b'); expect(bendBtn()).toBe('b ½')
+  for (const k of ['g', 'i', 'n']) expect(root.querySelector(`.toolbar [data-key="${k}"]`)).not.toBeNull()
+})

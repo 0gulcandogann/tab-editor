@@ -2,6 +2,7 @@ import { collapse, copySelection, deleteSelectionEdits, pasteEdits, selectedRang
 import { createStore, type Store } from '../core/store'
 import { createScore, newId, type Measure, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
+import { bendLabel } from '../core/edits'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
 import { browserFileIO, type FileIO, type FileRef } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
@@ -32,7 +33,10 @@ const TOOLS: { key: string; label: string }[] = [
   { key: 'b', label: 'b bend' },
   { key: 'v', label: '~ vib' },
   { key: 'x', label: 'x dead' },
-  { key: 'l', label: '( ) tie' },
+  { key: 'g', label: '( ) ghost' },
+  { key: 'i', label: 'let ring' },
+  { key: 'n', label: '‹ › harmonic' },
+  { key: 'l', label: '⌒ tie' },
   { key: 'r', label: 'rest' },
 ]
 
@@ -217,6 +221,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     timeSel.innerHTML = options.map(o => `<option value="${o}">${o}</option>`).join('') + '<option value="other">other…</option>'
     timeSel.value = tsText
     const d = cursor.duration
+    const curNote = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats[cursor.beat]?.notes.find(n => n.string === cursor.string)
+    $<HTMLElement>('.toolbar [data-key="b"]').textContent = curNote?.bend ? `b ${bendLabel(curNote.bend.semitones)}` : 'b bend'
     $<HTMLElement>('[data-role="duration"]').textContent = `♪ ${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}`
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
     if (tuningName) tuningSel.value = tuningName
