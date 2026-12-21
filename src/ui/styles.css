@@ -30,7 +30,13 @@ button.chip { cursor: pointer; } button:disabled { cursor: default; opacity: .55
 .chip select option { background: var(--panel); }
 .btn { border: 0; border-radius: 6px; padding: 5px 11px; background: var(--ink); color: var(--paper); font: 500 13px var(--mono); }
 
-.body { flex: 1; display: grid; grid-template-columns: 180px 1fr 220px; min-height: 0; }
+.body { --left: 180px; --right: 220px; position: relative; flex: 1; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); min-height: 0; }
+.resizer { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
+.resizer[data-side="left"] { left: calc(var(--left) - 4px); }
+.resizer[data-side="right"] { right: calc(var(--right) - 4px); }
+.resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 2px; background: transparent; transition: background .12s; }
+.resizer:hover::after, .resizer:focus-visible::after, .resizer.dragging::after { background: var(--accent); }
+body:has(.resizer.dragging) { cursor: col-resize; user-select: none; }
 .side { border-right: 1px solid var(--ink-15); padding: 14px 10px; font-family: var(--mono); font-size: 13px; overflow: auto; }
 .label { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-40); margin: 4px 6px 10px; }
 .sec { padding: 7px 8px; border-radius: 6px; color: var(--ink-70); display: flex; justify-content: space-between; }
@@ -154,6 +160,7 @@ svg.tab { display: block; font-family: var(--mono); }
 
 /* print: only the score, in the light colours on white */
 @media print {
+  .resizer { display: none; }
   :root, :root[data-theme="dark"] {
     --paper: #fff; --panel: #fff; --ink: #14181f;
     --ink-10: rgba(20,24,31,.08); --ink-15: rgba(20,24,31,.13); --ink-25: rgba(20,24,31,.18);

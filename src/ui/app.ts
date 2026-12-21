@@ -14,6 +14,7 @@ import { renderTabSvg } from '../render/tabSvg'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 import { mountPalette } from './palette'
+import { mountPanels } from './panels'
 import { createPluginHost, keyName } from '../plugins/host'
 import type { AiAccess, Plugin } from '../plugins/api'
 
@@ -523,6 +524,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   })
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
+  mountPanels($<HTMLElement>('.body'), { storage: localStorage, onResize: render, signal })
   render()
   if (deps.notice) toast(deps.notice)
   // print: one SVG per system, so a page break never cuts through a staff
