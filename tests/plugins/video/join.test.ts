@@ -149,3 +149,11 @@ test('a bar too wide for any frame is there once and is in check', () => {
   expect(frets(r)).toEqual([1, 22, 3])
   expect(r.check).toEqual([2, 3])
 })
+
+test('bars of one picture keep their reading order even when their positions are off', () => {
+  const r = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([bar(1, { left: 0, right: 0.4 }), bar(2, { left: 0.4, right: 0.8 })]) },
+    { kept: kept(3, 'scroll', 0.4), answer: frame([bar(2, { left: 0, right: 0.4 }), bar(3, { left: 0.7, right: 1 }), bar(4, { left: 0.45, right: 0.6 })]) },
+  ], 6)
+  expect(frets(r)).toEqual([1, 2, 3, 4])
+})

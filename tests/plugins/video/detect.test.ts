@@ -200,3 +200,31 @@ test('a still playhead over a scrolling tab is reported, with the moments betwee
   for (const k of kept) for (const p of k.track ?? []) expect(Math.abs(p.at * 320 - (Math.round(p.t * 70) - Math.round(k.t * 70)))).toBeLessThan(5)
   expect(kept.flatMap(k => k.track ?? []).length).toBeGreaterThan(10)
 })
+
+/** White numbers and very faint strings on black, few notes, a still coloured line: as many Shorts look. */
+const dim = (x0: number, len = 2400) => {
+  const px = notes(Array.from({ length: Math.floor((len - 20) / 16) }, (_, c): [number, number, number] => [c, (c * 5) % 6, c % 4]).filter((_, i) => i % 5 === 0 || i % 7 === 0), len)
+  const g = gray([], { paper: 18 })
+  for (let y = 0; y < 60; y++) for (let x = 0; x < 320; x++) {
+    const on = px[y]![x + x0], line = y % 10 === 4 && y < 56
+    g.data[(y + 40) * 320 + x] = on && !line ? 235 : line ? 48 : 18
+  }
+  for (let y = 36; y < 100; y++) for (let x = 70; x < 76; x++) g.data[y * 320 + x] = 105
+  return g
+}
+test('faint strings beside bright numbers are found, from the first picture to the last', () => {
+  const at = (t: number) => Math.round(t * 55)
+  const kept = run(30, t => dim(at(t)))
+  expect(kept[0]!.t).toBe(0)
+  expect(covered(kept, at, at(30) + 320)).toBeGreaterThan(0.98)
+  expect(kept.slice(1).every(k => k.how === 'scroll')).toBe(true)
+})
+
+test('when the tab moves up on the screen, the rows still hold all of it', () => {
+  const d = createDetector()
+  for (let t = 0; t < 8; t += 0.5) d.push(t, gray([{ px: strip(1), x: 20, y: t < 6 ? 70 : 50 }]))
+  d.finish()
+  const rows = d.layout().rows!
+  expect(rows.top * 180).toBeLessThanOrEqual(1)
+  expect(rows.bottom * 180).toBeGreaterThanOrEqual(70 + 54 + 45)
+})

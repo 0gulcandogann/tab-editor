@@ -65,14 +65,17 @@ test('close frees the object URL and the element', async () => {
 })
 
 const whole = { x: 0, y: 0, w: 1, h: 1 }
-function fakeSource(): VideoSource & { times: number[] } {
-  const times: number[] = []
-  return { times, duration: 20, width: 640, height: 360, close: () => {}, png: async () => ({ mime: 'image/png', data: new Uint8Array() }), thumbnail: async () => '',
-    gray: async t => { times.push(t); return gray([{ px: strip(t < 5 ? 1 : 2), x: 20, y: 40 }]) } }
+/** `times` are the samples, `looks` the full-size pictures taken first to find the tab */
+function fakeSource(): VideoSource & { times: number[]; looks: number[] } {
+  const times: number[] = [], looks: number[] = []
+  return { times, looks, duration: 20, width: 640, height: 360, close: () => {}, png: async () => ({ mime: 'image/png', data: new Uint8Array() }), thumbnail: async () => '',
+    gray: async (t, _r, width) => { (width ? looks : times).push(t); return gray([{ px: strip(t < 5 ? 1 : 2), x: 20, y: 40 }]) } }
 }
 test('scan samples twice a second inside the range and reports progress', async () => {
   const src = fakeSource(), seen: number[] = []
   const kept = await scan(src, { from: 3, to: 8, region: whole, signal: new AbortController().signal, onProgress: f => seen.push(f) })
+  expect(src.looks).toHaveLength(6)
+  expect(src.looks.every(t => t > 3 && t < 8)).toBe(true)
   expect(src.times).toEqual([3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8])
   expect(kept.map(k => k.how)).toEqual(['start', 'page'])
   expect(seen.at(-1)).toBe(1)
@@ -127,4 +130,33 @@ test('a scroll too fast for two pictures a second is sampled more often, and com
   const wide = kept.map(k => k.strip!.width)
   expect(kept.reduce((sum, k, i) => sum + k.shift * wide[i]!, 0) + wide[wide.length - 1]!).toBeCloseTo(1 + 15 * 380 / 320, 0)
   expect(kept[kept.length - 1]!.strip!.until).toBeCloseTo(15, 0)
+})
+
+/** A 640x360 screen where the tab covers only the part x 200-520, y 120-180; `region` crops it like the real thing. */
+const screen = (tab: (t: number) => boolean[][]): VideoSource => ({ ...fakeSource(), gray: async (t, r) => {
+  const px = tab(t), W = Math.round(r.w * 640), H = Math.round(r.h * 360), data = new Uint8Array(W * H)
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = (r.x + (x + 0.5) / W * r.w) * 640, sy = (r.y + (y + 0.5) / H * r.h) * 360
+    const i = Math.floor(sx - 200), j = Math.floor((sy - 120))
+    data[y * W + x] = i >= 0 && i < 320 && j >= 0 && j < 60 ? (px[j]![i] ? 20 : 250) : 90
+  }
+  return { width: W, height: H, data }
+} })
+
+test('a small tab in a large picture is found and looked at from close', async () => {
+  const long = strip(5, 1600), regions: { x: number; w: number }[] = []
+  const src = screen(t => long.map(row => row.slice(Math.round(t * 40), Math.round(t * 40) + 320)))
+  const kept = await scan(src, { from: 0, to: 15, region: whole, signal: new AbortController().signal, onProgress: () => {}, onRegion: r => regions.push(r) })
+  expect(regions).toHaveLength(1)
+  expect(regions[0]!.x).toBeCloseTo(200 / 640, 1)
+  expect(regions[0]!.w).toBeCloseTo(320 / 640, 1)
+  expect(kept[0]!.t).toBe(0)
+  expect(kept[kept.length - 1]!.strip!.until).toBe(15)
+})
+
+test('a stretch where no tab was seen is said, not skipped in silence', async () => {
+  const hints: string[] = []
+  const src: VideoSource = { ...fakeSource(), gray: async t => gray(t < 6 ? [] : [{ px: strip(t < 12 ? 1 : 2), x: 20, y: 40 }]) }
+  await scan(src, { from: 0, to: 18, region: whole, signal: new AbortController().signal, onProgress: () => {}, onHint: h => hints.push(h) })
+  expect(hints.join(' ')).toContain('No tab was seen at 0:00–0:06')
 })

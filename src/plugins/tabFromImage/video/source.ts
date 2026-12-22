@@ -2,10 +2,14 @@
 import type { AiImage } from '../../api'
 import { MAX_IMAGE_BYTES } from '../images'
 import { createDetector, isFuller, type Gray, type Kept } from './detect'
+import { locateTab } from './locate'
 import { toStrips } from './strip'
 
 export const MAX_SECONDS = 600
 const SAMPLE_WIDTH = 480
+/** how the tab is looked for: this many full-size pictures, spread over the video */
+const LOOKS = 6
+const LOOK_WIDTH = 2560
 const STEP = 0.5
 /** used when the tab moves too fast to be followed at STEP */
 const FINE_STEP = 0.2
@@ -20,7 +24,8 @@ export interface VideoSource {
   duration: number
   width: number
   height: number
-  gray(t: number, region: Region): Promise<Gray>
+  /** `width` is the largest width of the picture; small by default */
+  gray(t: number, region: Region, width?: number): Promise<Gray>
   /** the picture of a kept frame for the AI: one moment, or the strip of a scroll */
   png(frame: Kept, region: Region): Promise<AiImage>
   /** a small JPEG as a data URL */
@@ -119,8 +124,8 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
 
   return {
     duration, width, height, close,
-    gray: (t, region) => at(t, () => {
-      const { canvas, g } = draw(region, SAMPLE_WIDTH)
+    gray: (t, region, wide = SAMPLE_WIDTH) => at(t, () => {
+      const { canvas, g } = draw(region, wide)
       const px = g.getImageData(0, 0, canvas.width, canvas.height).data
       const data = new Uint8Array(canvas.width * canvas.height)
       for (let i = 0, p = 0; i < data.length; i++, p += 4) data[i] = (px[p]! * 77 + px[p + 1]! * 150 + px[p + 2]! * 29) >> 8
@@ -147,14 +152,28 @@ export async function scan(src: VideoSource, o: {
   from: number; to: number; region: Region; signal: AbortSignal; onProgress(fraction: number): void
   /** a hint for the user about the result */
   onHint?(text: string): void
+  /** the tab covers only this part of the region; the frames are from there */
+  onRegion?(region: Region): void
 }): Promise<Kept[]> {
+  let region = o.region
+  // Find the tab at full size first: in a recording of a whole window it is small.
+  const looks: Gray[] = []
+  for (let i = 0; i < LOOKS; i++) {
+    if (o.signal.aborted) throw new Error('Cancelled.')
+    looks.push(await src.gray(o.from + (o.to - o.from) * (i + 0.5) / LOOKS, region, LOOK_WIDTH))
+  }
+  const spot = locateTab(looks)
+  if (spot && spot.w * spot.h < 0.9) {
+    region = { x: region.x + spot.x * region.w, y: region.y + spot.y * region.h, w: spot.w * region.w, h: spot.h * region.h }
+    o.onRegion?.(region)
+  }
   const watch = async (step: number) => {
     const detector = createDetector()
     const steps = Math.max(0, Math.floor((o.to - o.from) / step + 1e-6))
     for (let i = 0; i <= steps; i++) {
       if (o.signal.aborted) throw new Error('Cancelled.')
       const t = o.from + i * step
-      detector.push(t, await src.gray(t, o.region))
+      detector.push(t, await src.gray(t, region))
       o.onProgress((i + 1) / (steps + 1))
     }
     if (o.signal.aborted) throw new Error('Cancelled.')
@@ -168,16 +187,19 @@ export async function scan(src: VideoSource, o: {
   // a page that was filling in may have got its last notes between two samples
   for (const [i, k] of kept.entries()) {
     if (!k.grew || kept[i + 1]?.how === 'scroll') continue
-    let best = await src.gray(k.t, o.region)
+    let best = await src.gray(k.t, region)
     for (let t = k.t + 0.1; t < k.t + STEP && t <= o.to; t += 0.1) {
       if (o.signal.aborted) throw new Error('Cancelled.')
-      const g = await src.gray(t, o.region)
+      const g = await src.gray(t, region)
       if (isFuller(best, g)) { best = g; k.t = t }
     }
   }
   if (detector.restless()) o.onHint?.('The picture kept moving, so pages may be missing. Go back and draw a tighter box around the tab.')
   const { gap, fixed, rows } = detector.layout()
-  const across = o.region.w * src.width
-  const scale = gap ? Math.min(1, STRING_GAP / (gap * across)) : 1
-  return toStrips(kept, { wide: EDGE / (across * scale), fixed, rows })
+  const seen = detector.seen(), missing: string[] = []
+  if (seen.length) [o.from, ...seen, o.to].reduce((a, b) => { if (b - a >= 3) missing.push(`${clock(a)}–${clock(b)}`); return b })
+  if (missing.length) o.onHint?.(`No tab was seen at ${missing.join(', ')}. If there is tab there, go back and draw a box close around it.`)
+  const pixels = region.w * src.width
+  const scale = gap ? Math.min(1, STRING_GAP / (gap * pixels)) : 1
+  return toStrips(kept, { wide: EDGE / (pixels * scale), fixed, rows })
 }

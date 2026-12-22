@@ -43,6 +43,8 @@ const STEADY = 0.93
 /** A stroke differs from its surroundings by this share of the local contrast; paper beside it does not. */
 const STROKE = 0.45
 const MIN_CONTRAST = 40
+/** A string differs from the paper beside it by at least this much (0-255). */
+const FAINT = 6
 const BINS = 14
 const MIN_LINES = 4
 /** Keep a new frame once a scrolling tab has moved this far, so neighbours overlap. */
@@ -69,7 +71,7 @@ function spread(data: Uint8Array, w: number, h: number, rad: number, pick: (a: n
   return out
 }
 
-function look(g: Gray): View {
+function look(g: Gray, known: Band[] = []): View {
   const { width: w, height: h, data } = g
   const sum = new Float64Array((w + 1) * (h + 1))
   for (let y = 0; y < h; y++) for (let x = 0, row = 0; x < w; x++) {
@@ -90,7 +92,7 @@ function look(g: Gray): View {
       if (contrast >= MIN_CONTRAST && off > contrast * STROKE) ink[y * w + x] = 1
     }
   }
-  const bands = findBands(ink, w, h)
+  const bands = findBands(data, ink, w, h, known)
   const near = new Uint8Array(w * h) // ink grown by one pixel: small shakes are not changes
   let amount = 0
   const lineRow = rowsOnLines(bands)
@@ -102,7 +104,7 @@ function look(g: Gray): View {
 }
 
 /** Staves: runs of at least four long horizontal lines at even distances. */
-function findBands(ink: Uint8Array, w: number, h: number): Band[] {
+function findBands(data: Uint8Array, ink: Uint8Array, w: number, h: number, known: Band[]): Band[] {
   // A string is drawn as a line, or in a text tab as a row of dashes: then the small gaps count too.
   const solid = (y: number) => { let n = 0; for (let x = 0; x < w; x++) n += ink[y * w + x]!; return n > w * 0.4 }
   const dashed = (y: number) => {
@@ -122,8 +124,26 @@ function findBands(ink: Uint8Array, w: number, h: number): Band[] {
     }
     return found
   }
-  const staves = evenly(runs(solid, Math.max(4, h / 30)), h)
-  return bandsOf(staves.length ? staves : evenly(runs(dashed, 3), h), h)
+  // Strings are often drawn faintly beside bright numbers. What gives them away is not their strength
+  // but that most of the row differs a little, and in the same direction, from the rows above and below.
+  const evenness = (y: number) => {
+    if (y < 2 || y >= h - 2) return 0
+    let up = 0, down = 0
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, v = data[i]!, a = data[i - 2 * w]!, b = data[i + 2 * w]!
+      if (v > a + FAINT && v > b + FAINT) up++
+      else if (v < a - FAINT && v < b - FAINT) down++
+    }
+    return Math.max(up, down) / w
+  }
+  const faint = (y: number) => evenness(y) > 0.5
+  const lines = (staves: number[][]) => staves.reduce((n, g) => n + g.length, 0)
+  const found = [runs(solid, Math.max(4, h / 30)), runs(faint, 3), runs(dashed, 3)].map(r => evenly(r, h))
+    .reduce((best, staves) => (lines(staves) > lines(best) ? staves : best))
+  // The staves of a video stay where they are: where they were a moment ago, half the evidence is enough.
+  const were = known.map(b => b.lines)
+  if (lines(were) > lines(found) && were.every(g => g.filter(l => Math.max(evenness(Math.floor(l)), evenness(Math.ceil(l)), evenness(Math.floor(l) - 1), evenness(Math.ceil(l) + 1)) > 0.25).length >= g.length - 1)) return known
+  return bandsOf(found, h)
 }
 
 /** Groups of at least four lines at even distances. */
@@ -416,6 +436,8 @@ export function createDetector(): {
   restless(): boolean
   /** after finish: how often the tab moved in a way that could not be followed, 0-1 */
   lost(): number
+  /** after finish: the times at which staves were seen */
+  seen(): number[]
   /** after finish: the distance between strings and the places of still things over a scroll, in widths; the staves' rows */
   layout(): { gap: number | null; fixed: number[]; rows: Kept['rows'] }
 } {
@@ -433,6 +455,9 @@ export function createDetector(): {
   /** sum of the brightness of each column between the strings, while the tab scrolls */
   let light: Float64Array | null = null, lit = 0
   let shape: View | null = null
+  const withStaves: number[] = []
+  /** the highest and lowest string over the whole video */
+  let highest = Infinity, lowest = 0
 
   const keep = (t: number, view: View, how: Kept['how'], shift = 0, rows: Kept['rows'] = null) => {
     entries.push({ kept: { t, how, shift, rows, sameAs: null }, view })
@@ -470,8 +495,13 @@ export function createDetector(): {
 
   return {
     push(t, g) {
-      const view = look(g)
+      const view = look(g, shape && shape.w === g.width && shape.h === g.height ? shape.bands : [])
       if (view.bands.length) shape = view
+      if (view.bands.length) {
+        withStaves.push(t)
+        highest = Math.min(highest, view.bands[0]!.lines[0]!)
+        lowest = Math.max(lowest, view.bands[view.bands.length - 1]!.lines.at(-1)!)
+      }
       const before = prev
       prev = { t, view }
       samples++
@@ -530,17 +560,17 @@ export function createDetector(): {
       markRepeats(list)
       return list.map(e => e.kept)
     },
+    seen: () => withStaves,
     lost: () => (samples ? lost / samples : 0),
     layout: () => {
       if (!shape) return { gap: null, fixed: [], rows: null }
       const { w, h, bands } = shape
       const first = bands[0]!, gap = (first.lines[first.lines.length - 1]! - first.lines[0]!) / (first.lines.length - 1)
-      const end = bands[bands.length - 1]!.lines
       return {
         gap: gap / w,
         fixed: light && lit >= 6 ? oddOnes([...light].map(v => v / lit)).map(x => x / w) : [],
         // room for notation or rhythm signs above and below
-        rows: { top: Math.max(0, first.lines[0]! - 9 * gap) / h, bottom: Math.min(h, end[end.length - 1]! + 5 * gap) / h },
+        rows: { top: Math.max(0, highest - 9 * gap) / h, bottom: Math.min(h, lowest + 5 * gap) / h },
       }
     },
     restless: () => !staves && unsettled > samples / 3,

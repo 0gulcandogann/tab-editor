@@ -66,23 +66,26 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
       place(run, { ...at, beats: EMPTY, left: x, right: x, quality: 0 })
       return
     }
+    /** the bar before this one in the same picture: the reading order beats a badly measured position */
+    let before: Placed | null = null
     answer.bars.forEach(b => {
       const bad = !b.beats.length || barProblem(b.beats, range) !== null
       const bar: Placed = { ...at, beats: bad ? EMPTY : b.beats, left: offset + b.left, right: offset + b.right, quality: bad ? 0 : b.cutLeft || b.cutRight ? 1 : 2, cutLeft: b.cutLeft, cutRight: b.cutRight }
       if (kept.how !== 'scroll') { run.push(bar); return } // reading order; the frame may have several lines
       const twin = run.findIndex(p => p.item !== item && (samePlace(p, bar) || twoEnds(p, bar) || twoEnds(bar, p)))
-      if (twin < 0) { place(run, bar); return }
+      if (twin < 0) { place(run, bar, before); before = bar; return }
       const old = run[twin]!
+      before = old
       if (old.quality > bar.quality) return
       const differ = old.quality === 2 && bar.quality === 2 && JSON.stringify(old.beats) !== JSON.stringify(bar.beats)
       if (old.quality === 1 && bar.quality === 1) {
         // two parts of one bar: keep the longer reading, remember the whole stretch
-        const longer = old.right - old.left >= bar.right - bar.left ? old : bar
-        run[twin] = { ...longer, left: Math.min(old.left, bar.left), right: Math.max(old.right, bar.right),
+        const longer: Placed = old.right - old.left >= bar.right - bar.left ? old : bar
+        run[twin] = before = { ...longer, left: Math.min(old.left, bar.left), right: Math.max(old.right, bar.right),
           cutLeft: (old.left < bar.left ? old : bar).cutLeft, cutRight: (old.right > bar.right ? old : bar).cutRight }
         return
       }
-      run[twin] = { ...bar, check: old.check || differ }
+      run[twin] = before = { ...bar, check: old.check || differ }
     })
   })
   endRun()
@@ -116,9 +119,10 @@ function samePlace(a: Placed, b: Placed): boolean {
 /** `a` runs off its frame's right edge and `b` off its frame's left edge, over the same stretch: one wide bar. */
 const twoEnds = (a: Placed, b: Placed) => a.cutRight && b.cutLeft && a.left <= b.left && b.left <= a.right
 
-/** Inserts by position within a scrolling run. */
-function place(run: Placed[], bar: Placed) {
+/** Inserts by position within a scrolling run, but never before `after`. */
+function place(run: Placed[], bar: Placed, after: Placed | null = null) {
   const mid = (p: Placed) => (p.left + p.right) / 2
-  const i = run.findIndex(p => mid(p) > mid(bar))
+  const start = after ? run.indexOf(after) + 1 : 0
+  const i = run.findIndex((p, k) => k >= start && mid(p) > mid(bar))
   run.splice(i < 0 ? run.length : i, 0, bar)
 }

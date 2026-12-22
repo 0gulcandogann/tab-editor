@@ -205,7 +205,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     const el = dialog('<p>Looking for the tab… <span data-role="pct">0%</span></p><progress max="1" value="0"></progress>')
     let hint = ''
     try {
-      const found = await deps.scan(video, { from, to, region, signal: ctl.signal, onHint: h => { hint = h }, onProgress: f => {
+      const found = await deps.scan(video, { from, to, region, signal: ctl.signal, onHint: h => { hint = h }, onRegion: r => { if (!ctl.signal.aborted) region = r }, onProgress: f => {
         el.querySelector<HTMLProgressElement>('progress')!.value = f
         el.querySelector('[data-role="pct"]')!.textContent = `${Math.round(f * 100)}%`
       } })
@@ -219,11 +219,18 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     }
   }
 
+  /** says what was found, so that three long pictures do not look like three moments */
+  const found = () => {
+    const strips = kept.filter(k => k.strip)
+    if (!strips.length) return 'Each picture is read once. Switch off the ones without tab.'
+    const end = Math.max(...kept.map(k => k.strip?.until ?? k.t))
+    return `The tab scrolls, so its moments were joined into ${strips.length === 1 ? 'one long picture' : `${strips.length} long pictures`}. Together they hold the tab from ${clock(kept[0]!.t)} to ${clock(end)}.`
+  }
   const choose = (hint = '') => {
     const video = src!
     const el = dialog(`
-      <p class="tfv-hint">Each picture is read once. Switch off the ones without tab.</p>
-      ${hint ? `<p class="tfi-problem" role="alert">${esc(hint)}</p>` : ''}
+      <p class="tfv-hint">${found()}</p>
+      ${hint ? `<p class="tfv-hint" role="alert">${esc(hint)}</p>` : ''}
       <div class="tfv-frames">${kept.map((k, i) => `<label class="tfv-frame${k.strip ? ' wide' : ''}"><img alt="Frame at ${span(k)}"><span><input type="checkbox" data-frame="${i}" ${on[i] ? 'checked' : ''}> ${span(k)}${k.sameAs !== null ? ` · same as ${clock(k.sameAs)}` : ''}</span></label>`).join('')}</div>
       <p data-role="count" role="status"></p>
       <div class="tfi-row"><button class="btn" data-v="read">Read tab</button><button class="chip" data-v="back">Back</button></div>`)
@@ -231,7 +238,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       const n = on.filter(Boolean).length
       el.querySelector('[data-role="count"]')!.textContent = n > MAX_FRAMES
         ? `${n} frames. At most ${MAX_FRAMES} frames can be read: switch some off, or go back and shorten the range.`
-        : `${many(n, 'frame')}, ${many(batches(pickFrames(kept, on).map(k => !!k.strip)).length, 'request')}`
+        : `${many(n, kept.some(k => k.strip) ? 'long picture' : 'frame')}, ${many(batches(pickFrames(kept, on).map(k => !!k.strip)).length, 'request')}`
       el.querySelector<HTMLButtonElement>('[data-v="read"]')!.disabled = n === 0 || n > MAX_FRAMES
     }
     el.querySelector('.tfv-frames')!.addEventListener('change', e => {

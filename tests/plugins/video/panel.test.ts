@@ -247,3 +247,11 @@ test('when no frame could be read, Retry asks the AI again', async () => {
   await s.click('retry')
   expect(s.frets()).toEqual([0, 4, 8])
 })
+
+test('long pictures say which part of the video they hold', async () => {
+  const wide = (t: number, until: number, o = {}) => k(t, { strip: { width: 3, slices: [], until }, ...o })
+  const s = await setup({ kept: [wide(0, 17), wide(5, 24, { how: 'scroll', shift: 0.5 }), wide(12, 30, { how: 'scroll', shift: 0.5 })] })
+  await s.toFrames()
+  expect(s.dlg()!.textContent).toContain('joined into 3 long pictures. Together they hold the tab from 0:00 to 0:30.')
+  expect(s.dlg()!.textContent).toContain('3 long pictures, 2 requests')
+})
