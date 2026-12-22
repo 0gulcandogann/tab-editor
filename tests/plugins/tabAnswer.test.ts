@@ -1,11 +1,14 @@
 import { applyEdit } from '../../src/core/edits'
 import { validateScore } from '../../src/core/format'
 import { createScore, type Score } from '../../src/core/model'
+import { asText } from './asText'
 import { TUNINGS } from '../../src/core/tuning'
 import {
   AnswerError, TAB_SCHEMA, answerToMeasures, insertDraft, nextDraftName, parseAnswer, type TabAnswer,
 } from '../../src/plugins/tabFromImage/answer'
 
+/** what the AI sends has its beats as text */
+const parse = (a: unknown) => parseAnswer(asText(a))
 type RawBeat = TabAnswer['bars'][number]['beats'][number]
 const beat = (b: Partial<RawBeat>): RawBeat =>
   ({ duration: '1/8', dotted: false, triplet: false, rest: false, palmMute: false, notes: [], ...b })
@@ -23,7 +26,7 @@ test('a readable answer becomes measures with every technique mapped', () => {
     { string: 4, fret: 0, techniques: ['dead'] },
     { string: 5, fret: 2, techniques: ['tie', 'pull'] },
   ] })] }] })
-  const { measures } = answerToMeasures(parseAnswer(a), createScore())
+  const { measures } = answerToMeasures(parse(a), createScore())
   const notes = measures[0]!.voices[0]!.beats[0]!.notes
   const on = (s: number) => notes.find(n => n.string === s)!
   expect(on(2)).toMatchObject({ fret: 5, hammerPull: true })
@@ -35,7 +38,7 @@ test('a readable answer becomes measures with every technique mapped', () => {
 
 test('string 1 is the highest string and frets are kept exactly', () => {
   const a = answer({ bars: [{ beats: [beat({ notes: [{ string: 1, fret: 12, techniques: [] }, { string: 6, fret: 3, techniques: [] }] })] }] })
-  const notes = answerToMeasures(parseAnswer(a), createScore()).measures[0]!.voices[0]!.beats[0]!.notes
+  const notes = answerToMeasures(parse(a), createScore()).measures[0]!.voices[0]!.beats[0]!.notes
   expect(notes).toEqual(expect.arrayContaining([
     expect.objectContaining({ string: 0, fret: 12 }),
     expect.objectContaining({ string: 5, fret: 3 }),
@@ -48,7 +51,7 @@ test('dotted and triplet durations, rests and palm mute convert', () => {
     beat({ duration: '1/8', triplet: true, palmMute: true, notes: [{ string: 6, fret: 0, techniques: [] }] }),
     beat({ duration: '1/2', rest: true }),
   ] }] })
-  const m = answerToMeasures(parseAnswer(a), createScore()).measures[0]!
+  const m = answerToMeasures(parse(a), createScore()).measures[0]!
   const [b1, b2, b3] = m.voices[0]!.beats
   expect(m.timeSignature).toEqual({ num: 3, den: 4 })
   expect(b1!.duration).toEqual({ value: 4, dots: 1 })
@@ -58,30 +61,30 @@ test('dotted and triplet durations, rests and palm mute convert', () => {
 })
 
 test('a tuning in note names becomes MIDI pitches; an unknown name gives null and a warning', () => {
-  const dropC = answerToMeasures(parseAnswer(answer({ tuning: ['D', 'A', 'F', 'C', 'G', 'C'] })), createScore())
+  const dropC = answerToMeasures(parse(answer({ tuning: ['D', 'A', 'F', 'C', 'G', 'C'] })), createScore())
   expect(dropC.tuning).toEqual(TUNINGS['Drop C'])
-  const dropD = answerToMeasures(parseAnswer(answer({ tuning: ['e', 'B', 'G', 'D', 'A', 'D'] })), createScore())
+  const dropD = answerToMeasures(parse(answer({ tuning: ['e', 'B', 'G', 'D', 'A', 'D'] })), createScore())
   expect(dropD.tuning).toEqual(TUNINGS['Drop D'])
-  const flats = answerToMeasures(parseAnswer(answer({ tuning: ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'] })), createScore())
+  const flats = answerToMeasures(parse(answer({ tuning: ['Eb', 'Bb', 'Gb', 'Db', 'Ab', 'Eb'] })), createScore())
   expect(flats.tuning).toEqual([63, 58, 54, 49, 44, 39])
-  const bad = answerToMeasures(parseAnswer(answer({ tuning: ['E', 'B', 'G', 'D', 'A', 'Q'] })), createScore())
+  const bad = answerToMeasures(parse(answer({ tuning: ['E', 'B', 'G', 'D', 'A', 'Q'] })), createScore())
   expect(bad.tuning).toBeNull()
   expect(bad.warnings).toContain('The tuning in the image could not be read.')
 })
 
 test("readable:false throws AnswerError with the model's reason", () => {
-  expect(() => answerToMeasures(parseAnswer(answer({ readable: false, reason: 'There is no tab in this picture.', bars: [] })), createScore()))
+  expect(() => answerToMeasures(parse(answer({ readable: false, reason: 'There is no tab in this picture.', bars: [] })), createScore()))
     .toThrow(new AnswerError('There is no tab in this picture.'))
 })
 
 test('fret 30, string 7 on six strings, zero bars or an empty non-rest beat throw AnswerError', () => {
-  const run = (a: TabAnswer) => () => answerToMeasures(parseAnswer(a), createScore())
+  const run = (a: TabAnswer) => () => answerToMeasures(parse(a), createScore())
   expect(run(answer({ bars: [{ beats: [beat({ notes: [{ string: 1, fret: 30, techniques: [] }] })] }] }))).toThrow(AnswerError)
   expect(run(answer({ bars: [] }))).toThrow(AnswerError)
   expect(run(answer({ bars: [{ beats: [beat({ notes: [] })] }] }))).toThrow(AnswerError)
   expect(run(answer({ bars: [{ beats: [] }] }))).toThrow(AnswerError)
-  expect(() => parseAnswer({ readable: true })).toThrow(AnswerError)
-  expect(() => parseAnswer('not an object')).toThrow(AnswerError)
+  expect(() => parse({ readable: true })).toThrow(AnswerError)
+  expect(() => parse('not an object')).toThrow(AnswerError)
 })
 
 test('a string count different from the song throws "The image has 7 strings; the song has 6."', () => {
@@ -89,10 +92,10 @@ test('a string count different from the song throws "The image has 7 strings; th
     tuning: ['E', 'B', 'G', 'D', 'A', 'E', 'B'],
     bars: [{ beats: [beat({ notes: [{ string: 7, fret: 0, techniques: [] }] })] }],
   })
-  expect(() => answerToMeasures(parseAnswer(seven), createScore()))
+  expect(() => answerToMeasures(parse(seven), createScore()))
     .toThrow(new AnswerError('The image has 7 strings; the song has 6.'))
   const noTuning = answer({ bars: [{ beats: [beat({ notes: [{ string: 7, fret: 0, techniques: [] }] })] }] })
-  expect(() => answerToMeasures(parseAnswer(noTuning), createScore())).toThrow(AnswerError)
+  expect(() => answerToMeasures(parse(noTuning), createScore())).toThrow(AnswerError)
 })
 
 function apply(score: Score, edits: ReturnType<typeof insertDraft>) {
@@ -102,7 +105,7 @@ function apply(score: Score, edits: ReturnType<typeof insertDraft>) {
 test('insertDraft places a new section after the given placement, or at the end, and passes validateScore', () => {
   const score = createScore()
   const two = applyEdit(score, { type: 'addSection', sectionId: 'S2', name: 'Verse', measureId: 'M2', placementId: 'P2', at: 1 })
-  const { measures } = answerToMeasures(parseAnswer(answer({
+  const { measures } = answerToMeasures(parse(answer({
     bars: [{ beats: [beat({ notes: [{ string: 6, fret: 0, techniques: [] }] })] }, { beats: [beat({ duration: '1/1', rest: true })] }],
   })), two)
 
@@ -140,7 +143,7 @@ test('TAB_SCHEMA is strict: additionalProperties false and every property requir
 })
 
 const oneNote = (n: TabAnswer['bars'][number]['beats'][number]['notes'][number]) =>
-  answerToMeasures(parseAnswer(answer({ bars: [{ beats: [beat({ notes: [n] })] }] })), createScore()).measures[0]!.voices[0]!.beats[0]!.notes[0]!
+  answerToMeasures(parse(answer({ bars: [{ beats: [beat({ notes: [n] })] }] })), createScore()).measures[0]!.voices[0]!.beats[0]!.notes[0]!
 
 test('bend amounts map to semitones; release and prebend on a bent note', () => {
   const amounts = (['1/4', '1/2', 'full', '1 1/2', '2'] as const).map(bend => oneNote({ string: 2, fret: 7, bend, techniques: [] }).bend?.semitones)
@@ -155,5 +158,5 @@ test('ghost, letRing, harmonic, slideIn and slideOut map to the note; slide plus
   expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['ghost', 'letRing', 'harmonic'] })).toMatchObject({ ghost: true, letRing: true, harmonic: true })
   expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['slideIn', 'slide'] })).toMatchObject({ slideIn: true, slide: 'to-next' })
   expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['slideOut'] }).slide).toBe('out')
-  expect(() => parseAnswer(answer({ bars: [{ beats: [beat({ notes: [{ string: 2, fret: 5, bend: 'huge' as never, techniques: [] }] })] }] }))).toThrow(AnswerError)
+  expect(() => parse(answer({ bars: [{ beats: [beat({ notes: [{ string: 2, fret: 5, bend: 'huge' as never, techniques: [] }] })] }] }))).toThrow(AnswerError)
 })

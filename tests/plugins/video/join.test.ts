@@ -1,8 +1,11 @@
 import { AnswerError, answerToMeasures, insertDraft, nextDraftName } from '../../../src/plugins/tabFromImage/answer'
+import { asText } from '../asText'
 import type { Kept } from '../../../src/plugins/tabFromImage/video/detect'
 import { FRAMES_SCHEMA, parseFrames, type FrameAnswer, type FrameBar } from '../../../src/plugins/tabFromImage/video/frames'
 import { joinFrames, pickFrames } from '../../../src/plugins/tabFromImage/video/join'
 import { createScore } from '../../../src/core/model'
+
+const parse = (raw: unknown, n: number) => parseFrames(asText(raw), n)
 
 /** A bar that can be told apart by its fret. */
 const bar = (fret: number, at: Partial<FrameBar> = {}): FrameBar => ({
@@ -117,10 +120,10 @@ test('FRAMES_SCHEMA is strict at every level, and answers are checked', () => {
   }
   walk(FRAMES_SCHEMA, 'schema')
   const ok = { frames: [frame([bar(1)])] }
-  expect(parseFrames(ok, 1)).toEqual(ok.frames)
-  expect(() => parseFrames(ok, 2)).toThrow(AnswerError)
-  expect(() => parseFrames({ frames: [{ ...frame([]), bars: 'no' }] }, 1)).toThrow(AnswerError)
-  expect(parseFrames({ frames: [frame([bar(1, { left: -3, right: 9 })])] }, 1)[0]!.bars[0]).toMatchObject({ left: 0, right: 1 })
+  expect(parse(ok, 1)).toEqual(ok.frames)
+  expect(() => parse(ok, 2)).toThrow(AnswerError)
+  expect(() => parse({ frames: [{ ...frame([]), bars: 'no' }] }, 1)).toThrow(AnswerError)
+  expect(parse({ frames: [frame([bar(1, { left: -3, right: 9 })])] }, 1)[0]!.bars[0]).toMatchObject({ left: 0, right: 1 })
 })
 
 test('sections from a video are named From video, counted apart from images', () => {
@@ -156,4 +159,35 @@ test('bars of one picture keep their reading order even when their positions are
     { kept: kept(3, 'scroll', 0.4), answer: frame([bar(2, { left: 0, right: 0.4 }), bar(3, { left: 0.7, right: 1 }), bar(4, { left: 0.45, right: 0.6 })]) },
   ], 6)
   expect(frets(r)).toEqual([1, 2, 3, 4])
+})
+
+const long = (fret: number, durations: FrameBar['beats'][number]['duration'][], at: Partial<FrameBar>) => bar(fret, { ...at, beats: durations.map(duration => ({ ...bar(fret).beats[0]!, duration })) })
+
+test('of two readings of a bar, the one that fills the bar is kept, whichever came first', () => {
+  const right: FrameBar['beats'][number]['duration'][] = ['1/2', '1/2'], wrong: typeof right = ['1/2', '1/4']
+  for (const [a, b] of [[right, wrong], [wrong, right]] as const) {
+    const r = joinFrames([
+      { kept: kept(0, 'start'), answer: frame([bar(1, { left: 0, right: 0.5 }), long(2, [...a], { left: 0.5, right: 1 })]) },
+      { kept: kept(3, 'scroll', 0.5), answer: frame([long(2, [...b], { left: 0, right: 0.5 }), bar(3, { left: 0.5, right: 1 })]) },
+    ], 6)
+    expect(r.answer.bars[1]!.beats.map(x => x.duration)).toEqual(right)
+    expect(r.check).toEqual([2])
+  }
+})
+
+test('a bar that is too short or too long for the meter is in check; a pickup, the last bar and an unknown meter are not', () => {
+  const at = (i: number) => ({ left: i * 0.2, right: i * 0.2 + 0.2 })
+  const one = (bars: FrameBar[], o: Partial<FrameAnswer> = {}) => joinFrames([{ kept: kept(0, 'start'), answer: frame(bars, o) }], 6).check
+  expect(one([long(1, ['1/4'], at(0)), bar(2, at(1)), long(3, ['1/2', '1/4'], at(2)), bar(4, at(3)), long(5, ['1/2'], at(4))])).toEqual([3])
+  // most bars disagree with 4/4: the meter was not read, not the bars
+  expect(one([1, 2, 3, 4].map((f, i) => long(f, ['1/2', '1/4'], at(i))))).toEqual([])
+  expect(one([1, 2, 3, 4].map((f, i) => long(f, ['1/2', '1/4'], at(i))), { timeSignature: { num: 3, den: 4 } })).toEqual([])
+})
+
+test('a bar whose text cannot be read is one empty bar, not a failed answer', () => {
+  const raw = { frames: [{ ...frame([]), bars: [{ left: 0, right: 0.5, cut: '', beats: '8:3/2 8:3/2 4:3/2 2:3/2' }, { left: 0.5, right: 1, cut: 'R', beats: 'eighth on 3' }] }] }
+  const [f] = parseFrames(raw, 1)
+  expect(f!.bars.map(b => [b.beats.length, b.cutLeft, b.cutRight])).toEqual([[4, false, false], [0, false, true]])
+  const r = joinFrames([{ kept: kept(0, 'start'), answer: f! }], 6)
+  expect(r.unread.map(u => u.bar)).toEqual([2])
 })

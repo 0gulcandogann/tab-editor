@@ -364,7 +364,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   const run = async () => {
     const ctl = work = new AbortController()
     const started = Date.now()
-    let step = `Reading 1 of ${reader!.requests}`
+    let step = `Reading, 0 of ${reader!.requests} done`
     state = 'reading'
     note = step
     render()
@@ -375,7 +375,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       stopped.catch(() => {})
       const status = await Promise.race([ai.status(), stopped])
       if (!status.ready) throw new Error(status.problem ?? 'The AI is not set up.')
-      const answers = await reader!.run({ signal: ctl.signal, onProgress: (d, n) => { step = `Reading ${Math.min(d + 1, n)} of ${n}` } })
+      const answers = await reader!.run({ signal: ctl.signal, onProgress: (d, n) => { step = `Reading, ${d} of ${n} done` } })
       if (ctl.signal.aborted) throw new Error('Cancelled.')
       nothingRead = !answers.some(a => a.hasTab && a.readable)
       // the song may have changed while this was read: use it as it is now

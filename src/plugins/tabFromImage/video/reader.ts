@@ -1,18 +1,19 @@
-/** Reads the kept frames, up to four per request, one request after another. Finished requests are kept for a retry. */
+/** Reads the kept frames, a few requests at the same time. Finished requests are kept for a retry. */
 import type { AiAccess, AiImage } from '../../api'
 import { buildFramesPrompt, FRAMES_SCHEMA, parseFrames, type FrameAnswer } from './frames'
 
-const PER_REQUEST = 4
+/** Pages in one request. The wait grows with what has to be written, so requests are small. */
+const PAGES = 2
+/** Requests at the same time; the desktop shell allows as many (MAX_RUNNING). */
+const AT_ONCE = 4
 
-/** Which frames go together. A wide picture counts as two: a request must be done within the time limit. */
+/** Which frames go together: pages in pairs, a long picture alone. */
 export function batches(wide: boolean[]): number[][] {
   const out: number[][] = []
-  let load = PER_REQUEST
   wide.forEach((w, i) => {
-    const size = w ? 2 : 1
-    if (load + size > PER_REQUEST) { out.push([]); load = 0 }
-    out[out.length - 1]!.push(i)
-    load += size
+    const last = out[out.length - 1]
+    if (last && !w && !wide[i - 1] && last.length < PAGES) last.push(i)
+    else out.push([i])
   })
   return out
 }
@@ -29,8 +30,9 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], w
   const answers: (FrameAnswer | undefined)[] = frames.map(() => undefined)
   const groups = batches(wide)
 
-  /** the last request, which the service may still be stopping after Cancel */
-  let last: Promise<unknown> = Promise.resolve()
+  /** requests which the service may still be stopping after Cancel */
+  const open = new Set<Promise<unknown>>()
+  const stopped = () => Promise.race([Promise.all(open), new Promise(r => setTimeout(r, 4000))])
 
   const ask = async (items: number[], signal: AbortSignal) => {
     const cancelled = new Promise<never>((_, reject) => {
@@ -39,10 +41,7 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], w
       else signal.addEventListener('abort', stop, { once: true })
     })
     cancelled.catch(() => {})
-    const before = Promise.race([last, new Promise(r => setTimeout(r, 4000))])
     const work = (async () => {
-      await before // the service takes one request at a time
-      if (signal.aborted) throw new Error('Cancelled.')
       const images: AiImage[] = []
       for (const i of items) {
         images.push(await frames[i]!())
@@ -50,7 +49,8 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], w
       }
       return parseFrames(await ai.run({ prompt: buildFramesPrompt(items.length), images, schema: FRAMES_SCHEMA }, { signal }), items.length)
     })()
-    last = work.catch(() => {})
+    const done: Promise<unknown> = work.catch(() => {}).then(() => open.delete(done))
+    open.add(done)
     // the service may still answer after Cancel; that answer is dropped
     const got = await Promise.race([work, cancelled])
     items.forEach((i, k) => { answers[i] = got[k]! })
@@ -60,15 +60,28 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], w
   return {
     requests: groups.length,
     async run({ signal, onProgress }) {
-      let done = 0
+      await stopped()
+      const todo = groups.filter(items => items.some(i => !answers[i]))
+      let done = groups.length - todo.length, failed = false
+      let problem: unknown
       onProgress(done, groups.length)
-      for (const items of groups) {
-        if (items.some(i => !answers[i])) await ask(items, signal)
-        onProgress(++done, groups.length)
-      }
+      // each lane takes the next request; after a failure the running ones finish, and are kept
+      await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+        while (todo.length && !failed && !signal.aborted) {
+          try {
+            await ask(todo.shift()!, signal)
+            onProgress(++done, groups.length)
+          } catch (e) {
+            if (!failed) { failed = true; problem = e }
+          }
+        }
+      }))
+      if (signal.aborted) throw new Error('Cancelled.')
+      if (failed) throw problem
       return all()
     },
     async reread(item, signal) {
+      await stopped()
       await ask([item], signal)
       return all()
     },

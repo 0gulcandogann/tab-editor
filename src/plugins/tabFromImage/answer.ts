@@ -3,6 +3,7 @@
  * of the song. A wrong or impossible answer is refused as a whole: nothing half-read gets in.
  */
 import { MAX_FRET, type Edit } from '../../core/edits'
+import { BEATS_SCHEMA, parseBeats } from './beatText'
 import { newId, type Beat, type DurationValue, type Measure, type Note, type Score } from '../../core/model'
 
 const DURATIONS = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32'] as const
@@ -39,27 +40,6 @@ export const obj = (properties: Record<string, object>, nullable = false) => ({
   additionalProperties: false,
 })
 
-/** The beats of one bar, shared by the image and the video answers. */
-export const BEATS_SCHEMA: object = {
-  type: 'array',
-  items: obj({
-    duration: { type: 'string', enum: [...DURATIONS] },
-    dotted: { type: 'boolean' },
-    triplet: { type: 'boolean' },
-    rest: { type: 'boolean' },
-    palmMute: { type: 'boolean' },
-    notes: {
-      type: 'array',
-      items: obj({
-        string: { type: 'integer', description: '1 is the highest (thinnest) string' },
-        fret: { type: 'integer' },
-        bend: { type: 'string', enum: Object.keys(BENDS), description: 'the amount written over a bend arrow; "none" when the note does not bend' },
-        techniques: { type: 'array', items: { type: 'string', enum: [...TECHNIQUES] } },
-      }),
-    },
-  }),
-}
-
 /** Strict JSON Schema for the answer, the same for every provider. */
 export const TAB_SCHEMA: object = obj({
   readable: { type: 'boolean', description: 'false when the image holds no guitar tab that can be read' },
@@ -89,14 +69,6 @@ export const isInt = (v: unknown): v is number => typeof v === 'number' && Numbe
 
 type Beats = TabAnswer['bars'][number]['beats']
 
-/** Whether a value has the shape BEATS_SCHEMA asks for. */
-export function isBeats(v: unknown): v is Beats {
-  return Array.isArray(v) && v.every(b => isObj(b) && DURATIONS.includes(b.duration as never)
-    && typeof b.dotted === 'boolean' && typeof b.triplet === 'boolean' && typeof b.rest === 'boolean' && typeof b.palmMute === 'boolean'
-    && Array.isArray(b.notes) && b.notes.every(n => isObj(n) && isInt(n.string) && isInt(n.fret) && Array.isArray(n.techniques)
-      && (n.bend === undefined || Object.hasOwn(BENDS, n.bend as string)) && n.techniques.every(t => TECHNIQUES.includes(t as never))))
-}
-
 /** Why a bar cannot be played as written (e.g. "has fret 30, …"), or null when it can. */
 export function barProblem(beats: Beats, strings: number): string | null {
   for (const b of beats) {
@@ -121,15 +93,13 @@ export function parseAnswer(raw: unknown): TabAnswer {
   if (a.tuning !== null && a.tuning !== undefined && !(Array.isArray(a.tuning) && a.tuning.every(t => typeof t === 'string'))) fail()
   if (a.timeSignature !== null && a.timeSignature !== undefined && !(isObj(a.timeSignature) && isInt(a.timeSignature.num) && isInt(a.timeSignature.den))) fail()
   if (!Array.isArray(a.bars)) fail()
-  for (const bar of a.bars as unknown[]) {
-    if (!isObj(bar) || !isBeats(bar.beats)) fail()
-  }
+  const bars = (a.bars as unknown[]).map(bar => ({ beats: (isObj(bar) && typeof bar.beats === 'string' ? parseBeats(bar.beats) : null) ?? fail() }))
   return {
     readable: a.readable as boolean,
     reason: (a.reason as string | null | undefined) ?? null,
     tuning: (a.tuning as string[] | null | undefined) ?? null,
     timeSignature: (a.timeSignature as TabAnswer['timeSignature'] | undefined) ?? null,
-    bars: a.bars as TabAnswer['bars'],
+    bars,
     confidence: a.confidence === 'high' || a.confidence === 'low' ? a.confidence : 'medium',
   }
 }

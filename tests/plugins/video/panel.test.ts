@@ -2,6 +2,7 @@
 import { mountApp } from '../../../src/ui/app'
 import type { AiAccess, AiRequest } from '../../../src/plugins/api'
 import { createTabFromImagePlugin } from '../../../src/plugins/tabFromImage'
+import { asText } from '../asText'
 import type { Kept } from '../../../src/plugins/tabFromImage/video/detect'
 import type { VideoDeps } from '../../../src/plugins/tabFromImage/video/panel'
 
@@ -23,7 +24,7 @@ async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => 
     run: async (req, opts) => {
       calls.push(req)
       opts?.signal?.addEventListener('abort', () => aborted.push(true))
-      return o.ai?.(req, calls.length) ?? { frames: req.images.map(i => frameOf(i.data[0]!)) }
+      return asText(await (o.ai?.(req, calls.length) ?? { frames: req.images.map(i => frameOf(i.data[0]!)) }))
     },
   }
   const rec = { stop: vi.fn(), discard: vi.fn(), give: (_: Blob) => {} }
@@ -78,12 +79,12 @@ test('a video that cannot be opened shows why in the panel', async () => {
 test('frames marked sameAs start off; switching one on changes the request count', async () => {
   const s = await setup({ kept: [k(0), k(4), k(8), k(12), k(16, { sameAs: 0 })] })
   await s.toFrames()
-  expect(s.dlg()!.textContent).toContain('4 frames, 1 request')
+  expect(s.dlg()!.textContent).toContain('4 frames, 2 requests')
   expect(s.dlg()!.textContent).toContain('same as 0:00')
   const box = s.dlg()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[4]!
   expect(box.checked).toBe(false)
   box.click(); await settle()
-  expect(s.dlg()!.textContent).toContain('5 frames, 2 requests')
+  expect(s.dlg()!.textContent).toContain('5 frames, 3 requests')
 })
 
 test('over 40 frames, Read tab is off and says why; no tab found says so', async () => {
@@ -97,12 +98,12 @@ test('over 40 frames, Read tab is off and says why; no tab found says so', async
 })
 
 test('a read inserts one From video section in one undo step, and the dialog closes while it reads', async () => {
-  let go!: () => void
-  const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(i => frameOf(i.data[0]!)) }) }) })
+  const waiting: (() => void)[] = [], go = () => waiting.splice(0).forEach(f => f())
+  const s = await setup({ ai: req => new Promise(r => { waiting.push(() => r({ frames: req.images.map(i => frameOf(i.data[0]!)) })) }) })
   await s.toFrames()
   await s.click('read')
   expect(s.dlg()).toBeNull()
-  expect(s.panel.textContent).toContain('Reading 1 of 1')
+  expect(s.panel.textContent).toContain('Reading, 0 of 2 done')
   go(); await settle()
   expect(s.frets()).toEqual([0, 4, 8])
   expect(s.panel.textContent).toContain('Read 3 bars')
@@ -117,7 +118,7 @@ test('a failed request inserts nothing, and Retry continues', async () => {
   expect(s.frets()).toBeUndefined()
   await s.click('retry')
   expect(s.frets()).toEqual([0, 1, 2, 3, 4, 5])
-  expect(s.calls.map(c => c.images.length)).toEqual([4, 2, 2])
+  expect(s.calls.map(c => c.images.length)).toEqual([2, 2, 2, 2])
 })
 
 test('Read again fills the empty bar as its own undo step', async () => {
@@ -151,13 +152,13 @@ test('Read again refuses once the user has written in the bar, or removed it', a
 
 test('Cancel, Clear or closing the app during a read stops it and inserts nothing', async () => {
   for (const how of ['cancel', 'clear', 'destroy'] as const) {
-    let go!: () => void
-    const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(() => frameOf(1)) }) }) })
+    const waiting: (() => void)[] = [], go = () => waiting.splice(0).forEach(f => f())
+    const s = await setup({ ai: req => new Promise(r => { waiting.push(() => r({ frames: req.images.map(() => frameOf(1)) })) }) })
     await s.toFrames(); await s.click('read')
     if (how === 'destroy') { s.app.destroy(); current = null } else if (how === 'clear') { await s.click('cancel'); await s.click('clear') } else await s.click('cancel')
     go(); await settle()
     expect(s.frets(), how).toBeUndefined()
-    expect(s.aborted, how).toEqual([true])
+    expect(s.aborted, how).toEqual([true, true])
     if (how !== 'cancel') expect(s.closed(), how).toBe(1)
   }
 })
@@ -174,8 +175,8 @@ test('closing the dialog during a scan stops the scan and frees the video', asyn
 })
 
 test('a song whose string count changed during the read gives a message, and Retry costs nothing', async () => {
-  let go!: () => void
-  const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(() => ({ ...frameOf(1), tuning: ['E', 'B', 'G', 'D', 'A', 'E'] })) }) }) })
+  const waiting: (() => void)[] = [], go = () => waiting.splice(0).forEach(f => f())
+  const s = await setup({ ai: req => new Promise(r => { waiting.push(() => r({ frames: req.images.map(() => ({ ...frameOf(1), tuning: ['E', 'B', 'G', 'D', 'A', 'E'] })) })) }) })
   await s.toFrames(); await s.click('read')
   s.app.store.apply([{ type: 'setTuning', tuning: [64, 59, 55, 50, 45, 40, 35] }])
   go(); await settle()
@@ -183,7 +184,7 @@ test('a song whose string count changed during the read gives a message, and Ret
   s.app.store.undo()
   await s.click('retry')
   expect(s.frets()).toEqual([1, 1, 1])
-  expect(s.calls).toHaveLength(1)
+  expect(s.calls).toHaveLength(2)
 })
 
 test('recording: Stop opens the preview, Discard does not; not offered without support', async () => {
@@ -254,7 +255,7 @@ test('long pictures say which part of the video they hold', async () => {
   const s = await setup({ kept: [wide(0, 17), wide(5, 24, { how: 'scroll', shift: 0.5 }), wide(12, 30, { how: 'scroll', shift: 0.5 })] })
   await s.toFrames()
   expect(s.dlg()!.textContent).toContain('joined into 3 long pictures. Together they hold the tab from 0:00 to 0:30.')
-  expect(s.dlg()!.textContent).toContain('3 long pictures, 2 requests')
+  expect(s.dlg()!.textContent).toContain('3 long pictures, 3 requests')
 })
 
 const spot = { x: 0.4, y: 0.2, w: 0.2, h: 0.1 }

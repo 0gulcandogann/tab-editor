@@ -42,7 +42,7 @@ export interface Joined {
   answer: TabAnswer
   /** empty bars standing for something that could not be read; `bar` counts from 1 */
   unread: { t: number; bar: number; item: number }[]
-  /** bars read differently in two frames, or never seen whole; counted from 1 */
+  /** bars read differently in two frames, never seen whole, or not adding up; counted from 1 */
   check: number[]
 }
 
@@ -51,6 +51,8 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
   const tuning = shown.find(a => a.tuning?.length)?.tuning ?? null
   // a tab with another string count is one clear message, not a list of unreadable bars
   const range = tuning && tuning.length !== strings ? tuning.length : tuning ? strings : stringsUsed(shown, strings)
+  const meter = shown.find(a => a.timeSignature)?.timeSignature ?? { num: 4, den: 4 }
+  const fits = (beats: Beats) => Math.abs(lengthOf(beats) - meter.num / meter.den) < 1e-6
   const all: Placed[] = []
   let run: Placed[] = [], offset = 0
   const endRun = () => { all.push(...run); run = [] }
@@ -78,6 +80,7 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
       before = old
       if (old.quality > bar.quality) return
       const differ = old.quality === 2 && bar.quality === 2 && JSON.stringify(old.beats) !== JSON.stringify(bar.beats)
+      if (differ && fits(old.beats) && !fits(bar.beats)) { old.check = true; return } // the reading that fills the bar
       if (old.quality === 1 && bar.quality === 1) {
         // two parts of one bar: keep the longer reading, remember the whole stretch
         const longer: Placed = old.right - old.left >= bar.right - bar.left ? old : bar
@@ -91,6 +94,11 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
   endRun()
 
   if (!all.some(b => b.quality > 0)) throw new AnswerError(shown.length || items.some(i => i.answer.hasTab) ? 'The tab in the video could not be read.' : 'No tab was found in the video.')
+  // A wrong rhythm shows in the sum. The first bar may be a pickup and the last one short; and when
+  // most bars do not fit, it is the meter that was not read.
+  const whole = all.map((b, i) => ({ b, i })).filter(({ b, i }) => b.quality === 2 && i > 0 && i < all.length - 1)
+  const off = whole.filter(({ b }) => !fits(b.beats))
+  if (off.length * 2 < whole.length) for (const { b } of off) b.check = true
   const rank = { low: 0, medium: 1, high: 2 }
   return {
     answer: {
@@ -103,6 +111,9 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
     check: all.flatMap((b, i) => (b.check || b.quality === 1 ? [i + 1] : [])),
   }
 }
+
+/** How long a bar is, in whole notes. */
+const lengthOf = (beats: Beats) => beats.reduce((sum, b) => sum + (b.dotted ? 1.5 : 1) * (b.triplet ? 2 / 3 : 1) / Number(b.duration.slice(2)), 0)
 
 /** The strings the tab uses. A stray note past the song's strings is a slip; a quarter of the bars is not. */
 function stringsUsed(answers: FrameAnswer[], strings: number): number {

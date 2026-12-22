@@ -3,6 +3,7 @@ import { mountApp } from '../../src/ui/app'
 import { TUNINGS } from '../../src/core/tuning'
 import type { AiAccess, AiImage, AiRequest } from '../../src/plugins/api'
 import { createTabFromImagePlugin } from '../../src/plugins/tabFromImage'
+import { asText } from './asText'
 import type { TabAnswer } from '../../src/plugins/tabFromImage/answer'
 
 const flush = () => new Promise(r => setTimeout(r, 0))
@@ -26,7 +27,7 @@ function fakeAi(answer: () => Promise<unknown>, ready = true) {
       requests.push(req)
       return await new Promise((resolve, reject) => {
         opts?.signal?.addEventListener('abort', () => reject(new Error('Cancelled.')))
-        answer().then(resolve, reject)
+        answer().then(a => resolve(asText(a)), reject)
       })
     },
     openSettings: () => { settings++ },
@@ -212,7 +213,7 @@ test('a second click on Read tab while the first is still starting starts no sec
   const finishStatus = () => waiting.splice(0).forEach(f => f())
   const ai: AiAccess = {
     status: () => new Promise(r => { waiting.push(() => r({ ready: true, label: 'L', problem: null })) }),
-    run: async () => { runs++; return goodAnswer() },
+    run: async () => { runs++; return asText(goodAnswer()) },
     openSettings: () => {},
   }
   const { panel, app } = await setup(ai)

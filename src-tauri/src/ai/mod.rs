@@ -21,6 +21,8 @@ use run::{run_with_timeout, RunError};
 pub const MAX_IMAGES: usize = 4;
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const RUN_TIMEOUT: Duration = Duration::from_secs(180);
+/// Requests at the same time: a video is read in several at once.
+const MAX_RUNNING: usize = 4;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CLAUDE_MISSING: &str = "Claude Code is not installed: install it from claude.com/claude-code, then run `claude` once to sign in.";
@@ -267,8 +269,8 @@ pub async fn run_request(state: &AiState, args: AiRunArgs) -> Result<Value, Stri
     {
         // registered first, so a Cancel that comes while the images are decoded still reaches it
         let mut running = state.running.lock().map_err(|_| "The AI service is not available.".to_string())?;
-        if !running.is_empty() {
-            return Err("Another AI request is still running.".into());
+        if running.len() >= MAX_RUNNING {
+            return Err("Too many AI requests are running. Wait for them to finish.".into());
         }
         if state.cancelled_early.lock().map(|mut c| c.remove(&args.id)).unwrap_or(false) {
             return Err("Cancelled.".into());
