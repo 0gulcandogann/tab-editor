@@ -51,3 +51,12 @@ test('a store that fails is only logged and does not stop the next one', async (
   store.put = put
   await h.keep('b', 1, 'save'); expect(await h.list()).toHaveLength(1)
 })
+test('leaving a song that was never saved to a file leaves nothing behind; a song in a file keeps its versions', async () => {
+  const { h, store } = make(), untitled = h.song()
+  await h.keep('a', 1, 'edit')
+  h.opened('C:/riff.tabe', 'b'); await h.list()
+  expect(await store.list(untitled)).toEqual([])
+  await h.keep('c', 1, 'edit')
+  h.opened(null, 'd'); await h.list()
+  expect(await store.list('file:C:/riff.tabe')).toHaveLength(1)
+})

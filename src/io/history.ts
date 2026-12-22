@@ -90,7 +90,14 @@ export function createHistory(store: HistoryStore, deps: { storage: Pick<Storage
   return {
     song: () => song,
     /** another song was opened; `path` when it is in a file */
-    opened(path: string | null, text: string) { name(path ? `file:${path}` : `new:${deps.newId()}`); last = text; kept = 0 },
+    opened(path: string | null, text: string) {
+      const from = song
+      name(path ? `file:${path}` : `new:${deps.newId()}`)
+      last = text
+      kept = 0
+      // a song that never got a file cannot be opened again, so nobody could get to its versions
+      if (from.startsWith('new:')) void later(async () => store.remove((await store.list(from)).map(v => v.id)))
+    },
     /** the restored song goes on */
     resumed(path: string | null, text: string) { if (path) name(`file:${path}`); last = text },
     /** the song was saved to a file, maybe for the first time */

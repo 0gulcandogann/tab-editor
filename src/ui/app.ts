@@ -710,7 +710,11 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const bar = updates = mountUpdates($<HTMLElement>('.update'), {
       updater: deps.updater, storage: localStorage, notify: toast,
       // the new version starts with the autosaved song; when that cannot be kept, nothing is installed
-      beforeInstall: async () => { await keep('before'); await autosave.save(serializeScore(store.get())) },
+      beforeInstall: async () => {
+        await autosave.save(serializeScore(store.get()))
+        // good to have, but an update does not wait for it for long
+        await Promise.race([keep('before'), new Promise(r => setTimeout(r, 2000))])
+      },
     })
     const gear = $<HTMLElement>('[data-action="settings"]'), news = () => { const s = bar.state(); gear.classList.toggle('news', s.is === 'found'); gear.title = s.is === 'found' ? `${s.version} is out` : 'settings (Ctrl+,)' }
     signal.addEventListener('abort', bar.subscribe(news))
