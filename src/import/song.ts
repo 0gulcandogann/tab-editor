@@ -53,10 +53,11 @@ function runsOf(bars: ImportedBar[]): Run[] {
     const before = bars[i - 1]
     if (before && !b.marker && !b.repeatStart && !before.repeatEnd && same(before.endings, b.endings)) { runs[runs.length - 1]!.to = i; return }
     if (b.marker) base = b.marker
-    const ending = b.endings?.length ? ` (ending ${b.endings.join(', ')})` : ''
-    const want = (base || 'Part') + ending, n = (used.get(want) ?? 0) + 1
+    // short: an ending is often one bar wide, and its name stands over it
+    const ending = !b.marker && b.endings?.length ? `Ending ${b.endings.join(', ')}` : ''
+    const want = ending || base || 'Part', n = (used.get(want) ?? 0) + 1
     used.set(want, n)
-    runs.push({ from: i, to: i, name: n > 1 || (!base && !ending) ? `${want} ${n}` : want })
+    runs.push({ from: i, to: i, name: ending ? (n > 1 ? `${want} (${n})` : want) : n > 1 || !base ? `${want} ${n}` : want })
   })
   return runs
 }

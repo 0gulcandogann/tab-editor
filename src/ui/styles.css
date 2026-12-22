@@ -247,3 +247,4 @@ svg.tab { cursor: text; }
 .import select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--ink-15); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
 .import-preview { border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
 .import-preview img { display: block; width: 100%; }
+.import [hidden] { display: none !important; }

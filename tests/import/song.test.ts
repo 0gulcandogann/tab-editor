@@ -30,6 +30,9 @@ test('different endings are played in their rounds', () => {
   expect(heard([bar(1, { repeatStart: true }), bar(2, { endings: [1, 2], repeatEnd: 3 }), bar(3, { endings: [3] }), bar(4)])).toBe('1 2 1 2 1 3 4')
   expect(heard([bar(1, { repeatStart: true }), bar(2, { endings: [1], repeatEnd: 2 }), bar(3, { endings: [2], repeatEnd: 2 }), bar(4)])).toBe('1 2 1 3 4')
 })
+test('endings have short names of their own', () => {
+  expect(parts([bar(1, { marker: 'Intro', repeatStart: true }), bar(2, { endings: [1], repeatEnd: 2 }), bar(3, { endings: [2] }), bar(4)])).toEqual(['Introx1', 'Ending 1x1', 'Introx1', 'Ending 2x1', 'Intro 2x1'])
+})
 test('signs that make no sense lose no bar and never hang', () => {
   expect(heard([bar(1, { endings: [5] }), bar(2, { repeatStart: true }), bar(3)]).split(' ').sort()).toEqual(['1', '2', '3'])
   expect(heard([bar(1, { repeatEnd: 9999 })]).split(' ')).toHaveLength(16)
