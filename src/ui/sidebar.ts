@@ -14,6 +14,9 @@ export interface SidebarDeps {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
+const LINK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>'
+const UNLINK = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M7.5 4.8l1.3-1.3a2.6 2.6 0 0 1 3.7 3.7l-1.3 1.3M8.5 11.2l-1.3 1.3a2.6 2.6 0 0 1-3.7-3.7l1.3-1.3M3 3l10 10"/></svg>'
+
 /** The left sidebar: song order rows plus the add menu. */
 export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): void } {
   const { store, signal } = deps
@@ -50,15 +53,15 @@ export function mountSidebar(el: HTMLElement, deps: SidebarDeps): { render(): vo
       const linked = score.songOrder.filter(x => x.sectionId === p.sectionId).length > 1
       const nameHtml = renaming === p.id
         ? `<input data-role="rename" value="${esc(name)}" aria-label="section name"/>`
-        : `<span class="sec-name">${esc(name)}</span>`
+        : `<span class="sec-name" title="${esc(name)}">${esc(name)}</span>`
       const ops = [
         `<button data-op="repeat-dec" title="fewer repeats">−</button>`,
         `<button data-op="repeat-inc" title="more repeats">+</button>`,
-        linked ? `<button data-op="unlink" title="unlink: make an independent copy">⛓̸</button>` : '',
+        linked ? `<button data-op="unlink" title="unlink: make an independent copy" aria-label="unlink">${UNLINK}</button>` : '',
         only ? '' : `<button data-op="remove" title="remove from song">×</button>`,
       ].join('')
       return `<div class="sec${p.id === active ? ' on' : ''}" data-placement="${esc(p.id)}" draggable="true">`
-        + `${nameHtml}${linked ? '<span class="sec-linked" title="linked">⛓</span>' : ''}`
+        + `${nameHtml}${linked ? `<span class="sec-linked" title="linked">${LINK}</span>` : ''}`
         + `<small>${sec?.measureIds.length ?? 0}${p.repeat > 1 ? ` ×${p.repeat}` : ''}</small>`
         + `<span class="sec-ops">${ops}</span></div>`
     })

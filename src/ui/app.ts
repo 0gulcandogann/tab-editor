@@ -148,12 +148,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="settings">Settings… <kbd>Ctrl ,</kbd></button>
         </div></span>
       <span class="spacer"></span>
-      <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
-      <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
-      <label class="chip" data-role="time-chip">time <select data-action="time"></select></label>
-      <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K commands</button>
+      <label class="chip"><span class="word">tuning</span> <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label class="chip"><span class="word">key</span> <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
+      <label class="chip" data-role="time-chip"><span class="word">time</span> <select data-action="time"></select></label>
+      <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K <span class="word">commands</span></button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
-      <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="2.4"/><path d="M8 1.2v2M8 12.8v2M1.2 8h2M12.8 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M3.2 12.8l1.4-1.4M11.4 4.6l1.4-1.4"/></svg></button>
+      <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 5h7M12.5 5h2M1.5 11h2M7.5 11h7"/><circle cx="10.5" cy="5" r="2"/><circle cx="5.5" cy="11" r="2"/></svg></button>
       <span class="exportwrap"><button class="btn" data-action="export">export</button>
         <div class="export-menu" hidden>
           <button data-op="svg">SVG image</button>
@@ -279,7 +279,10 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
     themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
-    fileBtn.textContent = fileName + (dirty ? ' •' : '')
+    const shown = document.createElement('span')
+    shown.textContent = fileName
+    fileBtn.replaceChildren(shown, dirty ? ' •' : '')
+    fileBtn.title = dirty ? `${fileName} (not saved)` : fileName
     const title = `${fileName}${dirty ? ' •' : ''} — tab.editor`
     if (deps.desktop && title !== lastTitle) { lastTitle = title; deps.desktop.setTitle(title) }
     const fileKey = JSON.stringify([fileName, fileHandle && 'path' in fileHandle ? fileHandle.path : !!fileHandle, dirty])

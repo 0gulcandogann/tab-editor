@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --accent: oklch(.62 .17 28);
   --accent-12: color-mix(in oklch, var(--accent) 12%, transparent);
   --accent-30: color-mix(in oklch, var(--accent) 30%, transparent);
@@ -10,11 +11,12 @@
   --ink-40: rgba(20,24,31,.34); --ink-60: rgba(20,24,31,.58); --ink-70: rgba(20,24,31,.72);
 }
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --paper: #0d1117; --panel: #161b22; --ink: #e6e9ed;
   --ink-10: rgba(230,233,237,.08); --ink-15: rgba(230,233,237,.13); --ink-25: rgba(230,233,237,.2);
   --ink-40: rgba(230,233,237,.34); --ink-60: rgba(230,233,237,.58); --ink-70: rgba(230,233,237,.72);
 }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--ink-25) transparent; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--paper); color: var(--ink); font-family: var(--sans); }
 #app { height: 100%; }
@@ -136,7 +138,7 @@ svg.tab { display: block; font-family: var(--mono); }
 /* sidebar rows */
 .sec[data-placement] { align-items: center; gap: 6px; cursor: grab; }
 .sec[data-placement] .sec-name { flex: 1; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sec-linked { color: var(--accent); font-size: 11px; }
+.sec-linked { color: var(--accent); display: inline-grid; place-items: center; } .sec svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; } .sec-ops button { display: inline-grid; place-items: center; min-width: 18px; min-height: 18px; }
 .sec-ops { display: none; gap: 2px; }
 .sec[data-placement]:hover .sec-ops, .sec.on .sec-ops { display: inline-flex; }
 .sec-ops button { border: 0; background: none; color: var(--ink-60); font: inherit; font-size: 12px; padding: 0 4px; border-radius: 4px; cursor: pointer; }
@@ -168,6 +170,7 @@ svg.tab { display: block; font-family: var(--mono); }
 @media print {
   .resizer { display: none; }
   :root, :root[data-theme="dark"] {
+    color-scheme: light;
     --paper: #fff; --panel: #fff; --ink: #14181f;
     --ink-10: rgba(20,24,31,.08); --ink-15: rgba(20,24,31,.13); --ink-25: rgba(20,24,31,.18);
     --ink-40: rgba(20,24,31,.34); --ink-60: rgba(20,24,31,.58); --ink-70: rgba(20,24,31,.72);
@@ -245,7 +248,7 @@ svg.tab { cursor: text; }
 .import .ai-box { width: min(680px, 94vw); max-height: 92vh; overflow: auto; }
 .import .ai-line { min-height: 1.4em; } .import .ai-line.bad { color: var(--accent); }
 .import select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--ink-15); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
-.import-preview { border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
+.import-preview { color-scheme: light; border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
 .import-preview img { display: block; width: 100%; }
 .import [hidden] { display: none !important; }
 /* a new version: over the page at the bottom, in the same orange in both themes */
@@ -263,6 +266,17 @@ svg.tab { cursor: text; }
 @keyframes update-in { from { opacity: 0; transform: translate(-50%, 16px); } }
 @media (prefers-reduced-motion: reduce) { .update { animation: none; } }
 @media print { .update { display: none !important; } }
+
+/* the top bar gives way when the window is narrow: first the file name, then the words beside the controls */
+.topbar > * { flex: none; } .topbar > .spacer { flex: 1 0 0; } .topbar > .filewrap { flex: 0 1 auto; min-width: 60px; }
+.topbar .file { display: flex; max-width: 100%; white-space: pre; } .topbar .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1120px) { .topbar { gap: 8px; } .topbar button .word { display: none; } }
+@media (max-width: 1000px) { .topbar label .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .topbar label { position: relative; } }
+
+/* what can be pressed says so, and the keyboard can be seen */
+button.chip:hover:not(:disabled), label.chip:hover { border-color: var(--ink-25); color: var(--ink); }
+.btn { cursor: pointer; } .btn:hover:not(:disabled) { opacity: .88; }
+:is(.topbar, .side, .plugins, .toolbar, .ai-box, .tfv-box) :is(button, input, textarea):focus-visible, label.chip:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* settings */
 .gear { position: relative; padding: 4px 8px; } .gear svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
@@ -301,7 +315,7 @@ svg.tab { cursor: text; }
 .set-versions button { display: block; width: 100%; border: 0; border-radius: 6px; padding: 8px 10px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .set-versions button:hover { background: var(--ink-10); } .set-versions button[aria-pressed="true"] { background: var(--accent-12); box-shadow: inset 2px 0 0 var(--accent); }
 .set-versions b { display: block; font-weight: 500; } .set-versions span { color: var(--ink-60); font-size: 12px; }
-.set-paper { max-height: 270px; overflow: auto; border: 1px solid var(--ink-15); border-radius: 8px; background: #ecede7; } .set-paper img { display: block; width: 100%; }
+.set-paper { color-scheme: light; padding: 10px 12px; max-height: 270px; overflow: auto; border: 1px solid var(--ink-15); border-radius: 8px; background: #ecede7; } .set-paper img { display: block; width: 100%; }
 .set-version .btn { margin-top: 12px; } .set-version p { margin: 10px 0 0; }
 .set-empty { grid-column: 1 / -1; padding: 28px 0; }
 @media (max-width: 680px) { .set-box { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); } .set-nav { flex-direction: row; overflow: auto; padding: 10px 48px 10px 10px; border-right: 0; border-bottom: 1px solid var(--ink-15); } .set-history { grid-template-columns: 1fr; } .set-versions { max-height: 180px; } .set-row { flex-wrap: wrap; } }

@@ -43,7 +43,8 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Import** of Guitar Pro files (3 to 8) and text tab. See [Import](#import-guitar-pro-and-text-tab).
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
-- **Light and dark themes.**
+- **Earlier versions.** While you edit and save, earlier versions of a song are kept on your computer. Look at one in *Settings › History* and go back to it with a click; what you had until then is kept too.
+- **Light and dark themes**, or the same as your system.
 - **Tab from a video or a screenshot** (desktop app). Record your screen, drop a video or paste a screenshot, and the tab written in it becomes a new section that you can edit. See [how it works](#tab-from-a-video).
 - **Room for the tab.** Resize the side panels, or hide them with one click.
 - **Plugins.** A small JavaScript API for commands, panels, file importers and exporters. The plain-text tab export is itself a plugin.
@@ -68,7 +69,7 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 
 ### New versions
 
-The desktop app asks GitHub once a day whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. To stop the daily check, press `Ctrl` + `K` and choose *Turn the daily check for new versions on or off*. The Linux `.deb` only tells you: get the new one from the release page.
+The desktop app asks GitHub once a day whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings › Updates*. The daily check can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
 
 Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
 
@@ -181,6 +182,7 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `Ctrl` + `O` | Open |
 | `Ctrl` + `I` | Import Guitar Pro or text tab |
 | `Ctrl` + `K` | Command palette |
+| `Ctrl` + `,` | Settings |
 | `Ctrl` + `B`, `Ctrl` + `Alt` + `B` | Show or hide the sections panel, the plugins panel |
 
 On macOS, use `Cmd` where the table says `Ctrl`.

@@ -102,3 +102,18 @@ test('the section label and bar number stay above an up-stem beam of a wide chor
   expect(ly).toBeLessThan(beamY - 2)
   expect(ly).toBeGreaterThan(0)
 })
+
+test('a name longer than its short section is cut before the next name, and stays readable on hover', () => {
+  let s = createScore()
+  s = apply(s, { type: 'renameSection', sectionId: s.sections[0]!.id, name: 'A very long name for one empty bar of music' },
+    { type: 'addSection', sectionId: 'V', name: 'Verse', measureId: 'V1', placementId: 'PV', at: 1 })
+  const svg = svgOf(s), labels = [...svg.matchAll(/class="s-label" x="([\d.]+)" y="[-\d.]+">(?:<title>([^<]*)<\/title>)?([^<]*)</g)]
+  expect(labels).toHaveLength(2)
+  const [, x, title, shown] = labels[0]!
+  expect(shown).toMatch(/…$/)
+  expect(title).toBe('A very long name for one empty bar of music')
+  expect(Number(x) + shown!.length * 6.6).toBeLessThan(Number(labels[1]![1]))
+  // the last one on the line has room
+  expect(labels[1]![3]).toBe('Verse')
+  expect(labels[1]![2]).toBeUndefined()
+})

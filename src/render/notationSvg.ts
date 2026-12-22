@@ -147,14 +147,18 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       const ref = refs[m.ref]!
       if (m.placementStart) {
         const sec = score.sections.find(x => x.id === ref.sectionId)
-        const name = sec?.name ?? ''
+        const full = sec?.name ?? ''
         const linked = score.songOrder.filter(p => p.sectionId === ref.sectionId).length > 1
+        // a short section must not write over the name of the next one
+        const next = sys.measures.find(o => o.x > m.x && o.placementStart)
+        const room = next ? Math.max(2, Math.floor((next.x - m.x - 6 - (linked ? 16 : 0)) / 6.6)) : Infinity
+        const name = full.length > room ? `${full.slice(0, room - 1).trimEnd()}…` : full
         const labelW = name.length * 6.6 + (linked ? 16 : 0)
         // the label goes one line above the bar number, or beside it when there is no room above
         const above = numY - 12 >= 10
         const labelY = above ? numY - 12 : Math.max(numY, 10)
         if (!above) { numX = m.x + 3 + labelW + 6; barY = labelY }
-        out += `<text class="s-label" x="${m.x + 3}" y="${r(labelY)}">${escText(name)}</text>`
+        out += `<text class="s-label" x="${m.x + 3}" y="${r(labelY)}">${name === full ? '' : `<title>${escText(full)}</title>`}${escText(name)}</text>`
         if (linked) out += `<text class="s-linked" x="${r(m.x + 3 + name.length * 6.6 + 4)}" y="${r(labelY)}">⛓</text>`
       }
       out += `<text class="n-measure" x="${r(numX)}" y="${r(barY)}">${m.ref + 1}</text>`
