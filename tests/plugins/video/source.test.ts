@@ -175,3 +175,20 @@ test('with an exact region the scan does not look for the tab itself', async () 
   await scan(src, { from: 0, to: 6, region: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, exact: true, signal: new AbortController().signal, onProgress: () => {}, onRegion: r => regions.push(r) })
   expect(src.looks).toEqual([]); expect(regions).toEqual([])
 })
+
+test('scan plays the video through where it can, and goes on by seeking where playing stopped', async () => {
+  for (const stop of [20, 7]) {
+    const src = fakeSource(), played: number[] = [], seen: number[] = []
+    const watch: NonNullable<VideoSource['watch']> = async o => {
+      let last = o.from
+      for (let t = o.from; t <= Math.min(o.to, stop); t += o.step) { played.push(t); o.onFrame(t, await src.gray(t, o.region)); last = t }
+      return last
+    }
+    const kept = await scan({ ...src, watch }, { from: 0, to: 12, region: whole, signal: new AbortController().signal, onProgress: f => seen.push(f) })
+    expect(kept.map(k => k.how)).toEqual(['start', 'page'])
+    expect(played.at(-1)).toBe(Math.min(12, stop))
+    // every moment once, in order, to the end
+    expect(src.times).toEqual(Array.from({ length: 25 }, (_, i) => i / 2))
+    expect(seen.at(-1)).toBe(1)
+  }
+})

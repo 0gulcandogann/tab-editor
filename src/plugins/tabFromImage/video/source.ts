@@ -3,6 +3,7 @@ import type { AiImage } from '../../api'
 import { MAX_IMAGE_BYTES } from '../images'
 import { createDetector, isFuller, type Gray, type Kept } from './detect'
 import { locateTab } from './locate'
+import { canPlayThrough, playThrough } from './play'
 import { toStrips } from './strip'
 
 export const MAX_SECONDS = 600
@@ -10,6 +11,8 @@ const SAMPLE_WIDTH = 480
 /** how the tab is looked for: this many full-size pictures, spread over the video */
 const LOOKS = 6
 const LOOK_WIDTH = 2560
+/** Pictures up to this size are kept while playing, so that the strips need no seeking. */
+const KEEP_PIXELS = 900_000
 const STEP = 0.5
 /** used when the tab moves too fast to be followed at STEP */
 const FINE_STEP = 0.2
@@ -26,6 +29,11 @@ export interface VideoSource {
   height: number
   /** `width` is the largest width of the picture; small by default */
   gray(t: number, region: Region, width?: number): Promise<Gray>
+  /**
+   * Plays the part fast and gives a small picture about every `step` seconds; resolves with the time
+   * it got to. Missing where the browser cannot do it.
+   */
+  watch?(o: { from: number; to: number; step: number; region: Region; signal: AbortSignal; onFrame(t: number, gray: Gray): void }): Promise<number>
   /** the picture of a kept frame for the AI: one moment, or the strip of a scroll */
   png(frame: Kept, region: Region): Promise<AiImage>
   /** a small JPEG as a data URL */
@@ -42,9 +50,12 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
   const video = opts.element?.() ?? document.createElement('video')
   const url = URL.createObjectURL(blob)
   let open = true
+  /** the region as it looked at the moments of the last watch */
+  let kept: { region: Region; at: Map<number, Promise<Blob | null>> } | null = null
   const close = () => {
     if (!open) return
     open = false
+    kept = null
     video.removeAttribute('src')
     video.load()
     URL.revokeObjectURL(url)
@@ -82,12 +93,15 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
 
   const { duration, videoWidth: width, videoHeight: height } = video
   let queue: Promise<unknown> = Promise.resolve()
+  const seek = async (t: number) => {
+    if (!open) throw new Error('Cancelled.')
+    const to = Math.min(Math.max(0, t), Math.max(0, duration - 0.05))
+    await until('seeked', () => { video.currentTime = to }, `The video stopped responding at ${clock(t)}.`, () => Math.abs(video.currentTime - to) < 0.2)
+  }
   /** One picture at a time: the element has a single position. */
   const at = <T>(t: number, take: () => T | Promise<T>): Promise<T> => {
     const job = queue.then(async () => {
-      if (!open) throw new Error('Cancelled.')
-      const to = Math.min(Math.max(0, t), Math.max(0, duration - 0.05))
-      await until('seeked', () => { video.currentTime = to }, `The video stopped responding at ${clock(t)}.`, () => Math.abs(video.currentTime - to) < 0.2)
+      await seek(t)
       return take()
     })
     queue = job.catch(() => {})
@@ -104,43 +118,72 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
     return { canvas, g }
   }
 
-  /** Puts the slices of a strip next to each other. */
+  /** A region as it was at a moment: kept from the last watch, or fetched by seeking. */
+  const withPicture = async (t: number, region: Region, use: (img: CanvasImageSource, w: number, h: number, x: number, y: number) => void) => {
+    const same = kept && (['x', 'y', 'w', 'h'] as const).every(k => kept!.region[k] === region[k])
+    const blob = same ? await kept!.at.get(t) : null
+    if (!blob) { await at(t, () => use(video, region.w * width, region.h * height, region.x * width, region.y * height)); return }
+    const img = await createImageBitmap(blob)
+    use(img, img.width, img.height, 0, 0)
+    img.close()
+  }
+  /** Puts the slices of a strip next to each other; one moment is a strip of one slice. */
   const stitch = async (frame: Kept, region: Region, edge: number) => {
-    const strip = frame.strip!, r = narrow(region, frame.rows), w = r.w * width, h = r.h * height
+    const strip = frame.strip ?? { width: 1, slices: [{ t: frame.t, from: 0, to: 1, x: 0 }] }
+    const rows = frame.rows ?? { top: 0, bottom: 1 }
+    const w = region.w * width, h = (rows.bottom - rows.top) * region.h * height
     const scale = Math.min(1, edge / (w * strip.width), edge / h)
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(w * strip.width * scale))
     canvas.height = Math.max(1, Math.round(h * scale))
     const g = canvas.getContext('2d')!
-    for (const s of strip.slices) await at(s.t, () => {
+    for (const s of strip.slices) {
       // whole pixels, so that no seam shows
       const x = Math.round(s.x * w * scale), end = Math.round((s.x + s.to - s.from) * w * scale)
-      if (end > x) g.drawImage(video, (r.x + s.from * r.w) * width, r.y * height, (end - x) / scale, h, x, 0, end - x, canvas.height)
-    })
+      if (end > x) await withPicture(s.t, region, (img, iw, ih, ix, iy) => {
+        g.drawImage(img, ix + s.from * iw, iy + rows.top * ih, (end - x) / scale * (iw / w), (rows.bottom - rows.top) * ih, x, 0, end - x, canvas.height)
+      })
+    }
     return canvas
   }
-  const picture = (frame: Kept, region: Region, edge: number) =>
-    frame.strip ? stitch(frame, region, edge) : at(frame.t, () => draw(narrow(region, frame.rows), Infinity, edge).canvas)
 
-  return {
-    duration, width, height, close,
-    gray: (t, region, wide = SAMPLE_WIDTH) => at(t, () => {
+  /** the picture shown now, small and grey */
+  const grayNow = (region: Region, wide: number): Gray => {
       const { canvas, g } = draw(region, wide)
       const px = g.getImageData(0, 0, canvas.width, canvas.height).data
       const data = new Uint8Array(canvas.width * canvas.height)
       for (let i = 0, p = 0; i < data.length; i++, p += 4) data[i] = (px[p]! * 77 + px[p + 1]! * 150 + px[p + 2]! * 29) >> 8
       return { width: canvas.width, height: canvas.height, data }
-    }),
+  }
+  const watch: NonNullable<VideoSource['watch']> = o => {
+    const job = queue.then(() => {
+      if (!open) throw new Error('Cancelled.')
+      const keep = o.region.w * width * o.region.h * height <= KEEP_PIXELS
+      const mine = kept = { region: o.region, at: new Map<number, Promise<Blob | null>>() }
+      return playThrough(video, { from: o.from, to: o.to, step: o.step, signal: o.signal, seek, onFrame: t => {
+        if (!open) return
+        if (keep) mine.at.set(t, new Promise(done => draw(o.region, Infinity).canvas.toBlob(done, 'image/png')))
+        o.onFrame(t, grayNow(o.region, SAMPLE_WIDTH))
+      } })
+    })
+    queue = job.catch(() => {})
+    return job
+  }
+
+  return {
+    duration, width, height, close,
+    ...(canPlayThrough(video) ? { watch } : {}),
+    gray: (t, region, wide = SAMPLE_WIDTH) => at(t, () => grayNow(region, wide)),
     png: async (frame, region) => {
       for (const edge of [EDGE, 1400, 1000]) {
-        const canvas = await picture(frame, region, edge)
+        const canvas = await stitch(frame, region, edge)
         const png = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))
         if (png && png.size <= MAX_IMAGE_BYTES) return { mime: 'image/png' as const, data: new Uint8Array(await png.arrayBuffer()) }
       }
       throw new Error(`The picture at ${clock(frame.t)} could not be read.`)
     },
     thumbnail: async (frame, region) =>
-      (typeof frame === 'number' ? await at(frame, () => draw(region, 960).canvas) : await picture(frame, region, 960)).toDataURL('image/jpeg', 0.8),
+      (typeof frame === 'number' ? await at(frame, () => draw(region, 960).canvas) : await stitch(frame, region, 960)).toDataURL('image/jpeg', 0.8),
   }
 }
 
@@ -174,13 +217,16 @@ export async function scan(src: VideoSource, o: {
   if (spot) { region = spot; o.onRegion?.(region) }
   const watch = async (step: number) => {
     const detector = createDetector()
-    const steps = Math.max(0, Math.floor((o.to - o.from) / step + 1e-6))
-    for (let i = 0; i <= steps; i++) {
+    const progress = (t: number) => o.onProgress(Math.min(1, (t - o.from) / Math.max(step, o.to - o.from)))
+    let next = o.from
+    if (src.watch) next = step + await src.watch({ from: o.from, to: o.to, step, region, signal: o.signal, onFrame: (t, g) => { detector.push(t, g); progress(t) } })
+    // from moment to moment: all of it, or what playing left over
+    for (let i = 0, t = next; t <= o.to + 1e-6; i++, t = next + i * step) {
       if (o.signal.aborted) throw new Error('Cancelled.')
-      const t = o.from + i * step
       detector.push(t, await src.gray(t, region))
-      o.onProgress((i + 1) / (steps + 1))
+      progress(t)
     }
+    o.onProgress(1)
     if (o.signal.aborted) throw new Error('Cancelled.')
     return { detector, kept: detector.finish() }
   }
