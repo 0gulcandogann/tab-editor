@@ -1,4 +1,4 @@
-/** The quiet line in the top bar that offers a new version. */
+/** The pop-up at the bottom that offers a new version. */
 import { DOWNLOAD_PAGE, updateSettings, type Update, type Updater } from '../io/updates'
 
 export interface UpdateBar {
@@ -13,25 +13,31 @@ export function mountUpdates(el: HTMLElement, deps: { updater: Updater; storage:
 
   function offer(update: Update, canInstall: boolean) {
     el.replaceChildren()
-    const text = document.createElement('span')
-    text.textContent = canInstall ? `${update.version} is out` : `${update.version} is out: ${DOWNLOAD_PAGE}`
-    const button = (label: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = label; b.addEventListener('click', run); return b }
+    const text = document.createElement('span'), title = `tab.editor ${update.version} is out`
+    text.textContent = canInstall ? title : `${title}: ${DOWNLOAD_PAGE}`
+    const progress = (part: number | null) => { el.style.setProperty('--done', `${Math.round((part ?? 0) * 100)}%`) }
+    progress(0)
+    const button = (label: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); return b }
     const later = button(canInstall ? 'Later' : 'OK', () => { settings.later(update.version); el.hidden = true })
     el.append(text)
     if (canInstall) {
       const go = button('Update', async () => {
         if (busy) return
         busy = go.disabled = later.disabled = true
+        el.classList.add('busy')
         try {
           await deps.beforeInstall()
           text.textContent = 'Downloading…'
-          await update.install(part => { text.textContent = part === null ? 'Downloading…' : part < 1 ? `Downloading ${Math.round(part * 100)} %` : 'Installing…' })
+          await update.install(part => { progress(part); text.textContent = part === null ? 'Downloading…' : part < 1 ? `Downloading ${Math.round(part * 100)} %` : 'Installing…' })
         } catch (e) {
-          text.textContent = `${update.version} is out`
+          text.textContent = title
+          progress(0)
           deps.notify(`The update did not work: ${e instanceof Error ? e.message : String(e)}. You can also get it from ${DOWNLOAD_PAGE}`)
         }
         busy = go.disabled = later.disabled = false
+        el.classList.remove('busy')
       })
+      go.className = 'go'
       el.append(go)
     }
     el.append(later)

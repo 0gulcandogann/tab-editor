@@ -248,5 +248,18 @@ svg.tab { cursor: text; }
 .import-preview { border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
 .import-preview img { display: block; width: 100%; }
 .import [hidden] { display: none !important; }
-.update { display: inline-flex; gap: 8px; align-items: center; color: var(--ink-70); font: 12.5px var(--sans); white-space: nowrap; }
+/* a new version: over the page at the bottom, in the same orange in both themes */
+.update { --orange: oklch(.74 .16 52); position: fixed; bottom: 46px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; gap: 6px; align-items: center; max-width: 92vw; box-sizing: border-box; overflow: hidden;
+  padding: 8px 8px 8px 16px; border-radius: 12px; background: var(--orange); color: #14181f; font: 500 13.5px var(--sans); box-shadow: 0 10px 32px rgb(0 0 0 / 0.28); animation: update-in .28s ease-out; }
 .update[hidden] { display: none; }
+.update span { margin-right: 8px; font-variant-numeric: tabular-nums; }
+.update button { border: 0; border-radius: 8px; padding: 6px 12px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.update button:hover { background: rgb(0 0 0 / 0.1); }
+.update button.go { background: #14181f; color: #fff; } .update button.go:hover { background: #2a303a; }
+.update button:focus-visible { outline: 2px solid #14181f; outline-offset: 2px; }
+.update.busy { padding: 12px 20px 14px; min-width: 190px; justify-content: center; } .update.busy button { display: none; } .update.busy span { margin: 0; }
+.update.busy::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--done, 0%); background: #fff; transition: width .15s linear; }
+.update:not([hidden]) ~ .toast { bottom: 104px; }
+@keyframes update-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+@media (prefers-reduced-motion: reduce) { .update { animation: none; } }
+@media print { .update { display: none !important; } }

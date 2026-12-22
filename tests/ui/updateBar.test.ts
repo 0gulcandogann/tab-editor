@@ -20,7 +20,7 @@ beforeEach(() => { localStorage.clear(); time = 1_000 * DAY })
 
 test('a new version is offered quietly at start, at most once a day', async () => {
   const a = await bar()
-  expect(a.el.hidden).toBe(false); expect(a.el.textContent).toBe('9.0.0 is outUpdateLater')
+  expect(a.el.hidden).toBe(false); expect(a.el.textContent).toBe('tab.editor 9.0.0 is outUpdateLater')
   expect((await bar()).asked.n).toBe(0)
   time += DAY
   expect((await bar()).asked.n).toBe(1)

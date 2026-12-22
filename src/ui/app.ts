@@ -140,7 +140,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="save">Save <kbd>Ctrl S</kbd></button>
           <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
         </div></span>
-      <span class="update" role="status" hidden></span>
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
@@ -168,6 +167,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       </aside>
     </div>
     <footer class="status"><span class="pos"></span>${HINTS}</footer>
+    <div class="update" role="status" hidden></div>
   </div>`
 
   const $ = <T extends Element>(sel: string) => root.querySelector(sel) as T

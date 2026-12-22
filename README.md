@@ -68,7 +68,7 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 
 ### New versions
 
-The desktop app asks GitHub once a day whether there is a newer version. If there is, a line in the top bar offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. To stop the daily check, press `Ctrl` + `K` and choose *Turn the daily check for new versions on or off*. The Linux `.deb` only tells you: get the new one from the release page.
+The desktop app asks GitHub once a day whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. To stop the daily check, press `Ctrl` + `K` and choose *Turn the daily check for new versions on or off*. The Linux `.deb` only tells you: get the new one from the release page.
 
 Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
 
