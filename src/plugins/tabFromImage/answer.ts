@@ -32,12 +32,33 @@ export interface TabAnswer {
   confidence: 'high' | 'medium' | 'low'
 }
 
-const obj = (properties: Record<string, object>, nullable = false) => ({
+export const obj = (properties: Record<string, object>, nullable = false) => ({
   type: nullable ? ['object', 'null'] : 'object',
   properties,
   required: Object.keys(properties),
   additionalProperties: false,
 })
+
+/** The beats of one bar, shared by the image and the video answers. */
+export const BEATS_SCHEMA: object = {
+  type: 'array',
+  items: obj({
+    duration: { type: 'string', enum: [...DURATIONS] },
+    dotted: { type: 'boolean' },
+    triplet: { type: 'boolean' },
+    rest: { type: 'boolean' },
+    palmMute: { type: 'boolean' },
+    notes: {
+      type: 'array',
+      items: obj({
+        string: { type: 'integer', description: '1 is the highest (thinnest) string' },
+        fret: { type: 'integer' },
+        bend: { type: 'string', enum: Object.keys(BENDS), description: 'the amount written over a bend arrow; "none" when the note does not bend' },
+        techniques: { type: 'array', items: { type: 'string', enum: [...TECHNIQUES] } },
+      }),
+    },
+  }),
+}
 
 /** Strict JSON Schema for the answer, the same for every provider. */
 export const TAB_SCHEMA: object = obj({
@@ -48,25 +69,7 @@ export const TAB_SCHEMA: object = obj({
   bars: {
     type: 'array',
     items: obj({
-      beats: {
-        type: 'array',
-        items: obj({
-          duration: { type: 'string', enum: [...DURATIONS] },
-          dotted: { type: 'boolean' },
-          triplet: { type: 'boolean' },
-          rest: { type: 'boolean' },
-          palmMute: { type: 'boolean' },
-          notes: {
-            type: 'array',
-            items: obj({
-              string: { type: 'integer', description: '1 is the highest (thinnest) string' },
-              fret: { type: 'integer' },
-              bend: { type: 'string', enum: Object.keys(BENDS), description: 'the amount written over a bend arrow; "none" when the note does not bend' },
-              techniques: { type: 'array', items: { type: 'string', enum: [...TECHNIQUES] } },
-            }),
-          },
-        }),
-      },
+      beats: BEATS_SCHEMA,
     }),
   },
   confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
@@ -80,9 +83,34 @@ export class AnswerError extends Error {
   }
 }
 
-const UNREADABLE = 'The answer from the AI could not be read.'
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+export const UNREADABLE = 'The answer from the AI could not be read.'
+export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
+
+type Beats = TabAnswer['bars'][number]['beats']
+
+/** Whether a value has the shape BEATS_SCHEMA asks for. */
+export function isBeats(v: unknown): v is Beats {
+  return Array.isArray(v) && v.every(b => isObj(b) && DURATIONS.includes(b.duration as never)
+    && typeof b.dotted === 'boolean' && typeof b.triplet === 'boolean' && typeof b.rest === 'boolean' && typeof b.palmMute === 'boolean'
+    && Array.isArray(b.notes) && b.notes.every(n => isObj(n) && isInt(n.string) && isInt(n.fret) && Array.isArray(n.techniques)
+      && (n.bend === undefined || Object.hasOwn(BENDS, n.bend as string)) && n.techniques.every(t => TECHNIQUES.includes(t as never))))
+}
+
+/** Why a bar cannot be played as written (e.g. "has fret 30, …"), or null when it can. */
+export function barProblem(beats: Beats, strings: number): string | null {
+  for (const b of beats) {
+    if (!b.rest && b.notes.length === 0) return 'has a beat with no notes.'
+    const seen = new Set<number>()
+    for (const n of b.notes) {
+      if (n.string < 1 || n.string > strings) return `has a note on string ${n.string}.`
+      if (n.fret < 0 || n.fret > MAX_FRET) return `has fret ${n.fret}, which is past fret ${MAX_FRET}.`
+      if (seen.has(n.string)) return `has two notes on string ${n.string} at once.`
+      seen.add(n.string)
+    }
+  }
+  return null
+}
 
 /** Checks the shape of an answer; throws AnswerError when it is not one. */
 export function parseAnswer(raw: unknown): TabAnswer {
@@ -94,16 +122,7 @@ export function parseAnswer(raw: unknown): TabAnswer {
   if (a.timeSignature !== null && a.timeSignature !== undefined && !(isObj(a.timeSignature) && isInt(a.timeSignature.num) && isInt(a.timeSignature.den))) fail()
   if (!Array.isArray(a.bars)) fail()
   for (const bar of a.bars as unknown[]) {
-    if (!isObj(bar) || !Array.isArray(bar.beats)) fail()
-    for (const b of (bar as { beats: unknown[] }).beats) {
-      if (!isObj(b) || !DURATIONS.includes(b.duration as never) || typeof b.dotted !== 'boolean' || typeof b.triplet !== 'boolean'
-        || typeof b.rest !== 'boolean' || typeof b.palmMute !== 'boolean' || !Array.isArray(b.notes)) fail()
-      for (const n of (b as { notes: unknown[] }).notes) {
-        if (!isObj(n) || !isInt(n.string) || !isInt(n.fret) || !Array.isArray(n.techniques)
-          || (n.bend !== undefined && !Object.hasOwn(BENDS, n.bend as string))
-          || !n.techniques.every(t => TECHNIQUES.includes(t as never))) fail()
-      }
-    }
+    if (!isObj(bar) || !isBeats(bar.beats)) fail()
   }
   return {
     readable: a.readable as boolean,
@@ -180,15 +199,9 @@ export function answerToMeasures(a: TabAnswer, score: Score): { measures: Measur
   const meter = ts && ts.num >= 1 && ts.num <= 32 && [1, 2, 4, 8, 16, 32].includes(ts.den) ? ts : { num: 4, den: 4 }
   const measures = a.bars.map((bar, bi): Measure => {
     if (bar.beats.length === 0) throw new AnswerError(`Bar ${bi + 1} in the answer is empty.`)
+    const problem = barProblem(bar.beats, strings)
+    if (problem) throw new AnswerError(`Bar ${bi + 1} ${problem}`)
     const beats = bar.beats.map((b): Beat => {
-      if (!b.rest && b.notes.length === 0) throw new AnswerError(`Bar ${bi + 1} has a beat with no notes.`)
-      const seen = new Set<number>()
-      for (const n of b.notes) {
-        if (n.string < 1 || n.string > strings) throw new AnswerError(`Bar ${bi + 1} has a note on string ${n.string}.`)
-        if (n.fret < 0 || n.fret > MAX_FRET) throw new AnswerError(`Bar ${bi + 1} has fret ${n.fret}, which is past fret ${MAX_FRET}.`)
-        if (seen.has(n.string)) throw new AnswerError(`Bar ${bi + 1} has two notes on string ${n.string} at once.`)
-        seen.add(n.string)
-      }
       const beat: Beat = {
         id: newId(),
         rest: b.rest,
@@ -204,21 +217,21 @@ export function answerToMeasures(a: TabAnswer, score: Score): { measures: Measur
 }
 
 /** "From image", or "From image 2", "From image 3"… when that name is taken. */
-export function nextDraftName(score: Score): string {
+export function nextDraftName(score: Score, base = 'From image'): string {
   const names = new Set(score.sections.map(s => s.name))
-  if (!names.has('From image')) return 'From image'
+  if (!names.has(base)) return base
   let n = 2
-  while (names.has(`From image ${n}`)) n++
-  return `From image ${n}`
+  while (names.has(`${base} ${n}`)) n++
+  return `${base} ${n}`
 }
 
 /** Edits that add the measures as a new section right after the placement `after` (or at the end). */
-export function insertDraft(score: Score, measures: Measure[], after: string | null): Edit[] {
+export function insertDraft(score: Score, measures: Measure[], after: string | null, base?: string): Edit[] {
   const index = after === null ? -1 : score.songOrder.findIndex(p => p.id === after)
   const at = index < 0 ? score.songOrder.length : index + 1
   const sectionId = newId()
   return [
-    { type: 'addSection', sectionId, name: nextDraftName(score), measureId: newId(), placementId: newId(), at },
+    { type: 'addSection', sectionId, name: nextDraftName(score, base), measureId: newId(), placementId: newId(), at },
     { type: 'replaceMeasures', sectionId, from: 0, count: 1, pasteId: newId(), measures },
   ]
 }

@@ -1,0 +1,140 @@
+import { AnswerError, answerToMeasures, insertDraft, nextDraftName } from '../../../src/plugins/tabFromImage/answer'
+import type { Kept } from '../../../src/plugins/tabFromImage/video/detect'
+import { FRAMES_SCHEMA, parseFrames, type FrameAnswer, type FrameBar } from '../../../src/plugins/tabFromImage/video/frames'
+import { joinFrames, pickFrames } from '../../../src/plugins/tabFromImage/video/join'
+import { createScore } from '../../../src/core/model'
+
+/** A bar that can be told apart by its fret. */
+const bar = (fret: number, at: Partial<FrameBar> = {}): FrameBar => ({
+  beats: [{ duration: '1/1', dotted: false, triplet: false, rest: false, palmMute: false, notes: [{ string: 6, fret, bend: 'none', techniques: [] }] }],
+  left: 0, right: 0.5, cutLeft: false, cutRight: false, ...at,
+})
+const frame = (bars: FrameBar[], o: Partial<FrameAnswer> = {}): FrameAnswer => ({ hasTab: true, readable: true, tuning: null, timeSignature: null, bars, confidence: 'high', ...o })
+const kept = (t: number, how: Kept['how'] = 'page', shift = 0): Kept => ({ t, how, shift, rows: null, sameAs: null })
+const frets = (r: ReturnType<typeof joinFrames>) => r.answer.bars.map(b => (b.beats[0]!.rest ? '-' : b.beats[0]!.notes[0]!.fret))
+
+test('pages append, and a bar repeated on the next page stays', () => {
+  const r = joinFrames([{ kept: kept(0, 'start'), answer: frame([bar(1), bar(2)]) }, { kept: kept(4), answer: frame([bar(2), bar(3)]) }], 6)
+  expect(frets(r)).toEqual([1, 2, 2, 3])
+  expect(r.check).toEqual([])
+})
+
+/** A scrolling tab with bars 0.4 wide; frame n is scrolled by 0.5 n. */
+function scrolled(all: number[], shifts: number[], jitter = 0.03) {
+  let off = 0
+  return shifts.map((s, i) => {
+    off += s
+    const bars = all.flatMap((f, b) => {
+      const l = b * 0.4 - off, r = l + 0.4
+      if (r <= 0.04 || l >= 0.96) return []
+      const j = (b % 2 ? 1 : -1) * jitter
+      const cutLeft = l < -0.001, cutRight = r > 1.001
+      return [bar(cutLeft || cutRight ? 23 : f, { left: Math.max(0, l + j), right: Math.min(1, r + j), cutLeft, cutRight })]
+    })
+    return { kept: kept(i * 3, i ? 'scroll' : 'start', s), answer: frame(bars) }
+  })
+}
+
+test('scroll frames count a bar seen twice once, also when all bars are the same riff', () => {
+  expect(frets(joinFrames(scrolled([1, 2, 3, 4, 5, 6], [0, 0.5, 0.5, 0.4]), 6))).toEqual([1, 2, 3, 4, 5, 6])
+  expect(frets(joinFrames(scrolled([5, 5, 5, 5, 5, 5], [0, 0.5, 0.5, 0.4]), 6))).toEqual([5, 5, 5, 5, 5, 5])
+})
+
+test('a complete bar replaces the cut reading of it, in either order', () => {
+  const cutFirst = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([bar(1, { left: 0, right: 0.6 }), bar(9, { left: 0.6, right: 1, cutRight: true })]) },
+    { kept: kept(3, 'scroll', 0.5), answer: frame([bar(8, { left: 0, right: 0.1, cutLeft: true }), bar(2, { left: 0.1, right: 0.7 })]) },
+  ], 6)
+  expect(frets(cutFirst)).toEqual([1, 2])
+  expect(cutFirst.check).toEqual([])
+})
+
+test('two complete readings that differ: the later wins and the bar is in check', () => {
+  const r = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([bar(1, { left: 0, right: 0.5 }), bar(7, { left: 0.5, right: 1 })]) },
+    { kept: kept(3, 'scroll', 0.5), answer: frame([bar(8, { left: 0, right: 0.5 }), bar(3, { left: 0.5, right: 1 })]) },
+  ], 6)
+  expect(frets(r)).toEqual([1, 8, 3])
+  expect(r.check).toEqual([2])
+})
+
+test('a frame without tab is skipped; an unreadable one leaves an empty bar with its time', () => {
+  const r = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([], { hasTab: false }) },
+    { kept: kept(4), answer: frame([bar(1)]) },
+    { kept: kept(34), answer: frame([], { readable: false }) },
+    { kept: kept(40), answer: frame([bar(2)]) },
+  ], 6)
+  expect(frets(r)).toEqual([1, '-', 2])
+  expect(r.unread).toEqual([{ t: 34, bar: 2, item: 2 }])
+})
+
+test('an unreadable frame inside a scroll keeps its place', () => {
+  const s = scrolled([1, 2, 3, 4, 5, 6], [0, 0.5, 0.5, 0.4])
+  s[2]!.answer = frame([], { readable: false })
+  const r = joinFrames(s, 6)
+  expect(r.unread).toHaveLength(1)
+  expect(frets(r)[r.unread[0]!.bar - 1]).toBe('-')
+  expect(frets(r).filter(f => f !== '-' && f !== 23)).toEqual([1, 2, 3, 5, 6])
+})
+
+test('fret 30 in one bar empties that bar only', () => {
+  const r = joinFrames([{ kept: kept(2, 'start'), answer: frame([bar(1), bar(30), bar(3)]) }], 6)
+  expect(frets(r)).toEqual([1, '-', 3])
+  expect(r.unread).toEqual([{ t: 2, bar: 2, item: 0 }])
+})
+
+test('no readable frame throws AnswerError; a different string count is reported by the song check', () => {
+  expect(() => joinFrames([{ kept: kept(0, 'start'), answer: frame([], { readable: false }) }], 6)).toThrow(AnswerError)
+  expect(() => joinFrames([{ kept: kept(0, 'start'), answer: frame([], { hasTab: false }) }], 6)).toThrow(AnswerError)
+  const seven = joinFrames([{ kept: kept(0, 'start'), answer: frame([bar(1)], { tuning: ['E', 'B', 'G', 'D', 'A', 'E', 'B'] }) }], 6)
+  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6.')
+})
+
+test('the lowest confidence and the first tuning and meter shown are used', () => {
+  const r = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([bar(1)]) },
+    { kept: kept(4), answer: frame([bar(2)], { confidence: 'low', tuning: ['D', 'A', 'F', 'C', 'G', 'C'], timeSignature: { num: 7, den: 8 } }) },
+  ], 6)
+  expect(r.answer).toMatchObject({ confidence: 'low', tuning: ['D', 'A', 'F', 'C', 'G', 'C'], timeSignature: { num: 7, den: 8 } })
+})
+
+test('switching frames off keeps the distance of a scroll and the start of a run', () => {
+  const all = [kept(0, 'start'), kept(3, 'scroll', 0.4), kept(6, 'scroll', 0.3), kept(9, 'page')]
+  expect(pickFrames(all, [true, false, true, true])).toEqual([all[0], { ...all[2], shift: 0.7 }, all[3]])
+  expect(pickFrames(all, [false, true, true, false])).toEqual([{ ...all[1], how: 'page', shift: 0 }, all[2]])
+})
+
+test('FRAMES_SCHEMA is strict at every level, and answers are checked', () => {
+  const walk = (node: unknown, path: string): void => {
+    if (!node || typeof node !== 'object') return
+    const o = node as Record<string, unknown>
+    if (o.type === 'object' || (Array.isArray(o.type) && o.type.includes('object'))) {
+      expect(o.additionalProperties, path).toBe(false)
+      expect([...(o.required as string[])].sort(), path).toEqual(Object.keys(o.properties as object).sort())
+    }
+    for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`)
+  }
+  walk(FRAMES_SCHEMA, 'schema')
+  const ok = { frames: [frame([bar(1)])] }
+  expect(parseFrames(ok, 1)).toEqual(ok.frames)
+  expect(() => parseFrames(ok, 2)).toThrow(AnswerError)
+  expect(() => parseFrames({ frames: [{ ...frame([]), bars: 'no' }] }, 1)).toThrow(AnswerError)
+  expect(parseFrames({ frames: [frame([bar(1, { left: -3, right: 9 })])] }, 1)[0]!.bars[0]).toMatchObject({ left: 0, right: 1 })
+})
+
+test('sections from a video are named From video, counted apart from images', () => {
+  const s = createScore()
+  expect(nextDraftName(s, 'From video')).toBe('From video')
+  s.sections[0]!.name = 'From video'
+  expect(nextDraftName(s, 'From video')).toBe('From video 2')
+  expect(nextDraftName(s)).toBe('From image')
+  expect(insertDraft(s, [], null, 'From video')[0]).toMatchObject({ type: 'addSection', name: 'From video 2' })
+})
+
+test('one slip onto a string the song lacks empties one bar; a whole tab on it is another string count', () => {
+  const on7 = (): FrameBar => { const b = bar(1); b.beats[0]!.notes[0]!.string = 7; return b }
+  expect(frets(joinFrames([{ kept: kept(0, 'start'), answer: frame([bar(1), on7(), bar(3), bar(4), bar(5)]) }], 6))).toEqual([1, '-', 3, 4, 5])
+  const seven = joinFrames([{ kept: kept(0, 'start'), answer: frame([on7(), bar(2)]) }], 6)
+  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6.')
+})
