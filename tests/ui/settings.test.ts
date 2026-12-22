@@ -52,6 +52,10 @@ test('a new version put off with Later waits in Settings, and the gear says so',
   $('[data-action="settings"]').click()
   expect($('.set-status').textContent).toContain('9.0.0 is out'); expect($('.set-status .btn').textContent).toBe('Update now')
 })
+test('About names the installed version', () => {
+  mount({ version: '1.2.3' }); key(',', { ctrlKey: true }); page('about')!.click()
+  expect(document.querySelector('.set-page')!.textContent).toContain('1.2.3')
+})
 test('the Updates page looks by itself when nothing is known, and the daily check can be turned off', async () => {
   localStorage.clear(); localStorage.setItem('tab-editor.updates', JSON.stringify({ off: false, asked: Date.now() }))
   const { $ } = mount({ updater: updater(null) }, false); await wait(5)

@@ -30,10 +30,12 @@ if (root) {
     const memory = desktop.fileMemory(localStorage)
     const [{ desktopAi }, { openAiSettings }, invoke] = await Promise.all([import('./io/ai'), import('./ui/aiSettings'), desktop.rawInvoke()])
     const [{ desktopFetch }, { tauriUpdater, justUpdated }] = await Promise.all([import('./io/fetchPage'), import('./io/updates')])
+    const version = await import('@tauri-apps/api/app').then(a => a.getVersion()).catch(() => undefined)
     const ai = desktopAi(invoke, localStorage, () => openAiSettings(document.body, { invoke, storage: localStorage }))
     const app = mountApp(frame?.content ?? root, {
       ...restored, autosave, history, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
       lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke), updater: await tauriUpdater(localStorage),
+      ...(version ? { version } : {}),
       desktop: { ...hooks, setTitle: title => { frame?.setTitle(title); hooks.setTitle(title) } },
     })
     await app.ready

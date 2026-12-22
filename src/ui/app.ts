@@ -75,6 +75,8 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** the installed version, when the app knows better than the page (desktop app) */
+  version?: string
   /** where earlier versions of songs are kept */
   history?: HistoryStore
   /** finds and installs newer versions (desktop app only) */
@@ -433,7 +435,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   function showSettings(page?: Page) {
     pending = null
     openSettings(root.querySelector<HTMLElement>('.app')!, {
-      version: __APP_VERSION__, theme: () => themeChoice(localStorage), setTheme,
+      version: deps.version ?? __APP_VERSION__, theme: () => themeChoice(localStorage), setTheme,
       newTuning, setNewTuning: n => localStorage.setItem(NEW_TUNING, n),
       history, restore: goBack, songName: () => fileName.replace(/\.tabe$/i, ''),
       ...(updates ? { updates } : {}), ...(deps.ai ? { ai: deps.ai } : {}),
