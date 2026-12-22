@@ -1,6 +1,6 @@
 [package]
 name = "tab-editor"
-version = "0.8.0"
+version = "0.8.1"
 description = "tab.editor — an open-source guitar tab and notation editor"
 license = "MIT"
 edition = "2021"
