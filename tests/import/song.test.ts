@@ -60,3 +60,18 @@ test('added to a song it goes after the part under the cursor, with names of its
   const bass = { ...b, tuning: [43, 38, 33, 28] }
   expect(() => addTo(a, bass, null)).toThrow('It has 4 strings; the open song has 6.')
 })
+test('an ending lasts until its repeat closes, though only its first bar has the sign', () => {
+  expect(heard([bar(1, { repeatStart: true }), bar(2, { endings: [1] }), bar(3, { repeatEnd: 2 }), bar(4, { endings: [2] }), bar(5)])).toBe('1 2 3 1 4 5')
+  expect(parts([bar(1, { repeatStart: true }), bar(2, { endings: [1] }), bar(3, { repeatEnd: 2 }), bar(4, { endings: [2] }), bar(5)])[1]).toBe('Ending 1x1')
+  // two endings before one closing bar, which belongs to every round
+  expect(heard([bar(1, { repeatStart: true }), bar(2, { endings: [1, 3] }), bar(3, { endings: [2] }), bar(4, { repeatEnd: 4 }), bar(5)])).toBe('1 2 4 1 3 4 1 2 4 1 4 5')
+  // the first of them two bars long
+  expect(heard([bar(1, { repeatStart: true }), bar(2, { endings: [1] }), bar(3), bar(4, { endings: [2], repeatEnd: 2 }), bar(5)])).toBe('1 2 3 1 4 5')
+})
+test('bars of the open song keep their meter when a part in another one is put before them', () => {
+  const a = toScore(song([bar(1, { marker: 'A' }), bar(2, { marker: 'B' })]), 0).score, b = toScore(song([bar(7, { time: { num: 6, den: 8 } })]), 0).score
+  const old = { ...a, measures: a.measures.map((m, i) => { if (!i) return m; const rest = { ...m }; delete rest.timeSignature; return rest }) }
+  const both = addTo(old, b, old.songOrder[0]!.id)
+  expect(both.measures.find(m => m.id === a.measures[1]!.id)!.timeSignature).toEqual({ num: 4, den: 4 })
+  expect(old.measures[1]!.timeSignature).toBeUndefined()
+})

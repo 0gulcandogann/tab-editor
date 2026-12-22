@@ -8,7 +8,8 @@ import { standaloneSvg } from '../render/exportSvg'
 export interface ImportDeps {
   /** only in the desktop app */
   fetchPage?: FetchPage
-  strings(): number
+  /** how the open song is tuned */
+  tuning(): { tuning: number[]; capo: number }
   /** both return false when the user kept what is open */
   open(score: Score, name: string): boolean
   add(score: Score): boolean
@@ -72,8 +73,10 @@ export function openImport(root: HTMLElement, deps: ImportDeps, file?: File): vo
     found.hidden = false
     const parts = result.score.sections.length, bars = t.bars.length
     say(`${[song.title, song.artist].filter(Boolean).join(' — ') || 'Tab'}: ${bars} ${bars === 1 ? 'bar' : 'bars'}${parts > 1 ? ` in ${parts} parts` : ''}, ${t.tuning.length} strings`)
-    const fits = result.score.tuning.length === deps.strings()
-    $<HTMLElement>('[data-role="notes"]').textContent = [...result.notes, ...(fits ? [] : [`The open song has ${deps.strings()} strings, so this can only be opened as a new song.`])].join(' ')
+    const here = deps.tuning(), fits = result.score.tuning.length === here.tuning.length
+    const same = here.capo === result.score.capo && here.tuning.join() === result.score.tuning.join()
+    $<HTMLElement>('[data-role="notes"]').textContent = [...result.notes, ...(!fits ? [`The open song has ${here.tuning.length} strings, so this can only be opened as a new song.`]
+      : same ? [] : ['It is in another tuning than the open song, or has another capo: added to it, the frets are kept and sound different.'])].join(' ')
     openBtn.disabled = false
     addBtn.disabled = !fits
   }
@@ -138,7 +141,9 @@ export function openImport(root: HTMLElement, deps: ImportDeps, file?: File): vo
       try { if (deps.add(result.score)) close() } catch (x) { say(x instanceof Error ? x.message : String(x), true) }
     }
   }, { signal })
-  dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close() } }, { signal })
+  // nothing typed or pasted here may reach the song behind the window
+  dlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close() }, { signal })
+  dlg.addEventListener('paste', e => e.stopPropagation(), { signal })
   source.focus()
   if (file) void fromFile(file)
 }

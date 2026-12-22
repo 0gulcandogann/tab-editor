@@ -267,14 +267,15 @@ function moved(a: View, b: View, expected: number | null = null): number | null 
 const overlays = (a: View, b: View, by: number, still: Uint8Array): boolean => alignment(a, b, by, still) > 0.7
 
 /** The share of the strokes that line up after a shift. The whole tab may also have moved a little up or down. */
-function alignment(a: View, b: View, by: number, still: Uint8Array): number {
-  const w = a.w, edge = Math.round(w * 0.03)
+function alignment(a: View, b: View, by: number, still: Uint8Array, from = 0): number {
+  // `from`: the share of what both show that is left out at the left
+  const w = a.w, edge = Math.round(w * 0.03), start = edge + Math.round((w - 2 * edge - by) * from)
   const down = a.bands.length && b.bands.length ? Math.round(b.bands[0]!.lines[0]! - a.bands[0]!.lines[0]!) : 0
   const onLine = rowsOnLines(b.bands), wasOnLine = rowsOnLines(a.bands)
   let all = 0, hit = 0
   for (const r of regions(b.bands, b.h)) for (let y = r.top; y < r.bottom; y++) {
     if (onLine.has(y) || wasOnLine.has(y - down) || y - down < 0 || y - down >= a.h) continue
-    for (let x = edge; x + by < w - edge; x++) {
+    for (let x = start; x + by < w - edge; x++) {
       if (still[x] || still[x + by]) continue
       const p = (y - down) * w + x + by, q = y * w + x
       if (a.ink[p]) { all++; hit += b.near[q]! }
@@ -630,18 +631,26 @@ function markRepeats(list: { kept: Kept; view: View }[]) {
   })
 }
 
-/** A round may be caught this much earlier or later than the first one, in widths: about a sample's worth of scrolling. */
-const ROUND = 0.15
-
 /** The frame of a run that shows the same as `view` does `at` from the run's start, or null. */
 function along(run: { e: { kept: Kept; view: View }; at: number }[], view: View, at: number): Kept | null {
   // the window went on after the last kept frame
   const last = run[run.length - 1]!, end = last.at + Math.max(0, ...(last.e.kept.track ?? []).map(p => p.at))
-  if (at > end + ROUND || at < -ROUND) return null
+  // a round is seldom caught at the same moments: it may start or end up to one sample's scrolling away, not more
+  const steps = run.flatMap(f => [0, ...(f.e.kept.track ?? []).map(p => p.at)].map(a => f.at + a)).sort((a, b) => a - b)
+  const step = steps.reduce((most, a, i) => (i ? Math.max(most, a - steps[i - 1]!) : most), 0.03)
+  if (at > end + step || at < -step) return null
   const near = [...run].reverse().find(f => f.at <= at + 0.01) ?? run[0]!
-  const apart = Math.round((at - near.at) * view.w), [a, b] = apart < 0 ? [view, near.e.view] : [near.e.view, view]
-  if (a.bands.length !== b.bands.length) return null // the tab may have moved up or down since
-  const still = standing(a, b)
-  for (let s = Math.max(0, Math.abs(apart) - 6); s <= Math.abs(apart) + 6; s++) if (alignment(a, b, s, still) > 0.7) return near.e.kept
-  return null
+  const fits = (f: typeof near) => {
+    const apart = Math.round((at - f.at) * view.w), [a, b] = apart < 0 ? [view, f.e.view] : [f.e.view, view]
+    if (a.bands.length !== b.bands.length) return false // the tab may have moved up or down since
+    const still = standing(a, b)
+    for (let s = Math.max(0, Math.abs(apart) - 6); s <= Math.abs(apart) + 6; s++) {
+      // the right part on its own too: that is where a round with another ending differs
+      if (alignment(a, b, s, still) > 0.7 && alignment(a, b, s, still, 0.7) > 0.75) return true
+    }
+    return false
+  }
+  // what the picture shows further right is in the frame after it
+  const after = run.find(f => f.at > near.at && f.at >= at - 0.01)
+  return fits(near) && (!after || fits(after)) ? near.e.kept : null
 }

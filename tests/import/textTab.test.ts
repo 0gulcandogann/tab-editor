@@ -100,3 +100,56 @@ test('a line of counts or a rule next to a staff is not a string', () => {
   expect(show(`${s}\n\n | + |---3---| +\n${more}`)).toEqual(['1/3 1/5', '2/1 2/1'])
   expect(show(`${s}\n\n${more}\n------------------`)).toEqual(['1/3 1/5', '2/1 2/1'])
 })
+test('one odd line does not change the number of strings of the song', () => {
+  const good = staff({ e: '-9-------------', E: '-1-------------' }, 15)
+  const odd = [staff({ e: '--3b(full)--5--', E: '-1-------------' }, 15), staff({ B: '-7bfull--5-----', E: '-1-------------' }, 15), staff({ E: '0h1h3p1p0h1h3h0' }, 15), staff({ E: '000-000-000-000' }, 15),
+    `My Song\n----------------\n${staff({ E: '-1-------------' }, 15)}`, `|-1-|-2-|-3-|\n${staff({ E: '-1-------------' }, 15)}`, staff({ E: '-1-------------' }, 15).replace(/(G\|.*\n)/, '$1(let ring)\n'), staff({ E: '-1-------------' }, 15).replace(/(D\|.*\n)/, '$1  let ring\n')]
+  for (const first of odd) {
+    const s = read(`${first}\n\n${good}\n\n${good}`), t = s.tracks[0]!
+    expect(t.tuning, first).toHaveLength(6)
+    expect(t.bars, first).toHaveLength(3)
+    expect(t.bars[1]!.beats[0]!.notes.map(n => [n.string, n.fret]), first).toEqual([[0, 9], [5, 1]])
+    expect(t.bars[0]!.beats.flatMap(b => b.notes).some(n => n.string === 5), first).toBe(true)
+  }
+})
+test('a staff with a string more is left out and said, not cut', () => {
+  const six = staff({ e: '-1---' }), seven = six + '\nB|-7---------------|', s = read(`${six}\n\n${six}\n\n${seven}`)
+  expect(s.tracks[0]!.bars).toHaveLength(2)
+  expect(s.hints.join(' ')).toContain('1 staff with another number of strings')
+})
+test('lines of many spaces or tabs take no time', () => {
+  const t = Date.now()
+  for (const line of [' '.repeat(20000) + 'x', '1' + ' '.repeat(5000) + 'x', '1' + '\t'.repeat(3000) + 'x', 'e|' + '-'.repeat(20000) + '|' + ' '.repeat(20000) + 'x', 'Tuning' + ' '.repeat(20000) + 'x']) readTextTab(`${line}\n${staff({ e: '-1-' })}`)
+  expect(Date.now() - t).toBeLessThan(500)
+})
+test('tuning lines are understood, or said not to be', () => {
+  const t = (line: string) => read(`${line}\n\n${staff({ e: '-1-' })}`)
+  const std = [64, 59, 55, 50, 45, 40], down = (n: number) => std.map(x => x - n), drop = (n: number) => [...down(n).slice(0, 5), 38 - n]
+  const cases: [string, number[]][] = [['Tuning: Standard', std], ['Tuning: Drop D', drop(0)], ['Tuning: Drop C#', drop(1)], ['Tuning: Drop Db', drop(1)], ['Tuning: Drop C', drop(2)], ['Tuning: Drop B', drop(3)],
+    ['Tuning: Eb Standard', down(1)], ['Tuning: half step down', down(1)], ['Tuning: 1/2 step down', down(1)], ['Tuning: Whole step down', down(2)], ['Tuning: 2 steps down', down(4)], ['Tuning: D standard', down(2)],
+    ['Tuning: Open G (D G D G B D)', [62, 59, 55, 50, 43, 38]], ['Tuning: Open D (DADF#AD)', [62, 57, 54, 50, 45, 38]], ['Tuning: EADGBE', std], ['Tuning: Eb Ab Db Gb Bb Eb', down(1)]]
+  for (const [line, want] of cases) expect(t(line).tracks[0]!.tuning, line).toEqual(want)
+  expect(t('Tuning: something of my own').hints.join(' ')).toContain('The tuning line was not understood')
+})
+test('bend amounts written in any way make no notes of their own', () => {
+  const one = (x: string) => { const n = notes(staff({ B: `--${x}--5--` }, 15)); expect(n.map(k => k.fret), x).toEqual([7, 5]); return n[0]!.bend }
+  expect(one('7b(9)')).toEqual({ semitones: 2 }); expect(one('7b9')).toEqual({ semitones: 2 }); expect(one('7b(8)')).toEqual({ semitones: 1 })
+  expect(one('7b1/2')).toEqual({ semitones: 1 }); expect(one('7bfull')).toEqual({ semitones: 2 }); expect(one('7b(full)')).toEqual({ semitones: 2 })
+  expect(one('7b(¼)')).toEqual({ semitones: 0.5 }); expect(one('7b½')).toEqual({ semitones: 1 })
+  expect(one('7b9r7')).toEqual({ semitones: 2, release: true }); expect(one('7b(9)r(7)')).toEqual({ semitones: 2, release: true })
+})
+test('marks above a staff are not titles, and a repeat may stand in brackets', () => {
+  const s = read(`let ring----|\n${staff({ e: '-1---' })}\n\n[Solo] (x2)\n${staff({ e: '-3---' })}`), { score } = toScore(s, 0)
+  expect(s.title).toBe('')
+  expect(score.songOrder.map(p => [score.sections.find(x => x.id === p.sectionId)!.name, p.repeat])).toEqual([['Part 1', 1], ['Solo', 2]])
+  expect(read(`  PM|---|\n${staff({ E: '-0-0-3---5-' }, 12)}`).tracks[0]!.bars[0]!.beats.map(b => !!b.palmMute)).toEqual([true, true, true, false])
+})
+test('a line with tuning, key and time gives the tuning and the meter', () => {
+  const s = read(`tuning: D A D G B E     key signature: D major     time signature: 3/4\n\n${staff({ e: '-1--2--3--' }, 10)}\n${''}\n${staff({ e: '-1----2-' }, 9)}`), t = s.tracks[0]!
+  expect(t.tuning).toEqual([64, 59, 55, 50, 45, 38])
+  expect(s.hints.join(' ')).not.toContain('not understood')
+  expect(t.bars.map(b => b.time)).toEqual([{ num: 3, den: 4 }, { num: 3, den: 4 }])
+  expect(t.bars[0]!.beats.map(b => b.duration.value)).toEqual([4, 4, 4])
+  for (const b of t.bars) expect(length(b.beats)).toBeCloseTo(0.75, 6)
+  expect(read(`Time: 6/8\n${staff({ e: '-1-2-3-4-5-6-' }, 13)}`).tracks[0]!.bars[0]!.beats.map(b => b.duration.value)).toEqual(Array(6).fill(8))
+})

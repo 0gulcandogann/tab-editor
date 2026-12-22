@@ -4,6 +4,7 @@
  */
 import { newId, type Beat, type Measure, type Placement, type Score, type Section, type TimeSig } from '../core/model'
 import { validateScore } from '../core/format'
+import { effectiveTimeSig, readingOrder } from '../core/order'
 
 export interface ImportedBar {
   time: TimeSig
@@ -40,10 +41,34 @@ export interface ImportedSong {
 export class ImportError extends Error { override name = 'ImportError' }
 
 export const MAX_BARS = 4000
+/** In all tracks together: a small file can name the same bar over and over. */
+export const MAX_BEATS = 300_000
+export const TOO_MANY = 'There are too many notes in it to open.'
 const MAX_ROUNDS = 16
 
 /** Bars that always come one after the other. */
 interface Run { from: number; to: number; name: string }
+
+/**
+ * The sign of an ending stands on its first bar only. It lasts up to the next ending or the closing sign;
+ * what follows several endings before one closing sign belongs to every round.
+ */
+function withWholeEndings(bars: ImportedBar[]): ImportedBar[] {
+  const out = bars.map(b => ({ ...b }))
+  for (let from = 0; from < out.length;) {
+    let to = from
+    while (to < out.length - 1 && !out[to]!.repeatEnd && !out[to + 1]!.repeatStart) to++
+    if (out[to]!.repeatEnd) {
+      const signs = out.flatMap((b, i) => (i >= from && i <= to && b.endings?.length ? [i] : []))
+      signs.forEach((at, k) => {
+        const end = k + 1 < signs.length ? signs[k + 1]! - 1 : signs.length === 1 ? to : at
+        for (let i = at + 1; i <= end; i++) out[i]!.endings = out[at]!.endings!
+      })
+    }
+    from = to + 1
+  }
+  return out
+}
 
 function runsOf(bars: ImportedBar[]): Run[] {
   const runs: Run[] = [], used = new Map<string, number>()
@@ -72,7 +97,9 @@ function played(runs: Run[], bars: ImportedBar[]): number[] {
     if (!first.endings?.length || first.endings.includes(round)) out.push(i)
     if (last.repeatEnd && i > closed) {
       // the endings after a repeat sign may ask for more rounds than the sign itself
-      if (round < Math.min(MAX_ROUNDS, last.repeatEnd) && (!first.endings?.length || first.endings.includes(round))) { round++; i = start; continue }
+      // some songs close only the last of several endings: skipping that one still leads back
+      const before = runs[i - 1] && bars[runs[i - 1]!.to]!, only = i > start && !!before?.endings?.length && !before.repeatEnd
+      if (round < Math.min(MAX_ROUNDS, last.repeatEnd) && (only || !first.endings?.length || first.endings.includes(round))) { round++; i = start; continue }
       const next = runs[i + 1] && bars[runs[i + 1]!.from]!
       if (next?.endings?.length) {
         if (!first.endings?.length || first.endings.includes(round)) round++
@@ -88,7 +115,7 @@ export function toScore(song: ImportedSong, index: number): { score: Score; note
   const track = song.tracks[index]
   if (!track?.bars.length) throw new ImportError('There are no bars in it.')
   if (track.bars.length > MAX_BARS) throw new ImportError(`It has ${track.bars.length} bars; at most ${MAX_BARS} can be opened.`)
-  const { bars } = track, runs = runsOf(bars)
+  const bars = withWholeEndings(track.bars), runs = runsOf(bars)
   const measures: Measure[] = bars.map(b => ({ id: newId(), voices: [{ beats: (b.beats.length ? b.beats : [{ duration: { value: 1, dots: 0 } as const, rest: true, notes: [] }]).map(x => ({ ...x, id: newId() })) }] }))
   const sections: Section[] = runs.map(r => ({ id: newId(), name: r.name, measureIds: measures.slice(r.from, r.to + 1).map(m => m.id) }))
   const songOrder: Placement[] = []
@@ -121,6 +148,10 @@ export function addTo(song: Score, add: Score, after: string | null): Score {
     return { ...s, name }
   })
   const at = after === null ? -1 : song.songOrder.findIndex(p => p.id === after), index = at < 0 ? song.songOrder.length : at + 1
-  return validateScore({ ...song, sections: [...song.sections, ...sections], measures: [...song.measures, ...add.measures],
+  // a part without a time signature of its own takes the one before it: that must not become the new one
+  const next = song.songOrder[index], first = next && song.sections.find(s => s.id === next.sectionId)?.measureIds[0]
+  const meter = first && effectiveTimeSig(song, readingOrder(song).findIndex(r => r.placementId === next.id))
+  const measures = song.measures.map(m => (m.id === first && !m.timeSignature && meter ? { ...m, timeSignature: meter } : m))
+  return validateScore({ ...song, sections: [...song.sections, ...sections], measures: [...measures, ...add.measures],
     songOrder: [...song.songOrder.slice(0, index), ...add.songOrder, ...song.songOrder.slice(index)] })
 }

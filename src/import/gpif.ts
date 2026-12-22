@@ -1,7 +1,7 @@
 /** Reads the XML inside .gp (Guitar Pro 7 and 8) and .gpx (Guitar Pro 6) files. */
 import { MAX_FRET } from '../core/edits'
 import type { Beat, Duration, Note, TimeSig } from '../core/model'
-import { ImportError, MAX_BARS, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
+import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
 
 const VALUES: Record<string, Duration['value']> = { Whole: 1, Half: 2, Quarter: 4, Eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
 
@@ -77,25 +77,34 @@ export function readGpif(xml: string): ImportedSong {
   const all = byId(root, 'Tracks', 'Track'), order = list(kid(root, 'MasterTrack', 'Tracks')).map(id => all.get(id)).filter(t => t !== undefined)
 
   // the bars of a master bar are listed staff by staff; a piano has two staves
-  let column = 0
+  let column = 0, total = 0
   const tracks = (order.length ? order : [...all.values()]).flatMap(t => {
     const staves = kids(kid(t, 'Staves'), 'Staff')
     return (staves.length ? staves : [t]).map((staff, i): ImportedTrack => {
       const tuning = prop(staff, 'Tuning') ?? prop(t, 'Tuning'), pitches = list(kid(tuning, 'Pitches')).map(Number)
       const drums = text(kid(t, 'InstrumentSet', 'Type')).toLowerCase() === 'drumkit' || kid(t, 'GeneralMidi')?.getAttribute('table') === 'Percussion' || pitches.length < 1 || pitches.length > 10 || pitches.some(p => !Number.isInteger(p) || p < 0 || p > 127)
       const strings = pitches.length, left = new Set<string>(), at = column++
+      /** bars that are named again are not read again */
+      const known = new Map<string | undefined, ImportedBar['beats']>()
       const read = (id: string | undefined): ImportedBar['beats'] => {
+        const got = known.get(id) ?? readBar(id)
+        known.set(id, got)
+        return got
+      }
+      const readBar = (id: string | undefined): ImportedBar['beats'] => {
         const bar = bars.get(id ?? ''), ids = list(kid(bar, 'Voices'))
         if (ids.slice(1).some(v => v !== '-1' && list(kid(voices.get(v), 'Beats')).some(b => kid(beats.get(b), 'Notes')))) left.add('a second voice')
-        return list(kid(voices.get(ids[0] ?? ''), 'Beats')).flatMap((b): Omit<Beat, 'id'>[] => {
+        const own = list(kid(voices.get(ids[0] ?? ''), 'Beats'))
+        if (total + own.length > MAX_BEATS) throw new ImportError(TOO_MANY)
+        return own.flatMap((b): Omit<Beat, 'id'>[] => {
           const beat = beats.get(b)
           if (!beat) return []
           if (kid(beat, 'GraceNotes')) { left.add('grace notes'); return [] }
           if (kid(beat, 'Tremolo')) left.add('tremolo picking')
           if (kid(beat, 'Whammy') || on(beat, 'WhammyBar')) left.add('whammy bar')
-          const own = list(kid(beat, 'Notes')).map(n => notes.get(n)).filter(n => n !== undefined), used = new Set<number>()
-          const got = own.map(n => readNote(n, strings, left)).filter((n): n is Note => n !== null && !used.has(n.string) && !!used.add(n.string)).sort((x, y) => x.string - y.string)
-          const palmMute = own.some(n => on(n, 'PalmMuted'))
+          const all = list(kid(beat, 'Notes')).slice(0, 20).map(n => notes.get(n)).filter(n => n !== undefined), used = new Set<number>()
+          const got = all.map(n => readNote(n, strings, left)).filter((n): n is Note => n !== null && !used.has(n.string) && !!used.add(n.string)).sort((x, y) => x.string - y.string)
+          const palmMute = all.some(n => on(n, 'PalmMuted'))
           return [{ duration: rhythm(rhythms.get(kid(beat, 'Rhythm')?.getAttribute('ref') ?? ''), left), rest: !got.length, notes: got, ...(palmMute && got.length ? { palmMute: true } : {}) }]
         })
       }
@@ -111,6 +120,7 @@ export function readGpif(xml: string): ImportedSong {
         if (repeat?.getAttribute('end') === 'true') b.repeatEnd = Math.max(2, Number(repeat.getAttribute('count')) || 2)
         const endings = list(kid(m, 'AlternateEndings')).map(Number).filter(n => n > 0)
         if (endings.length) b.endings = endings
+        if ((total += b.beats.length) > MAX_BEATS) throw new ImportError(TOO_MANY)
         out.push(b)
       })
       return { name: (text(kid(t, 'Name')) || 'Track') + (staves.length > 1 ? ` (staff ${i + 1})` : ''), tuning: [...pitches].reverse(), capo: Math.min(24, Math.max(0, number(kid(prop(staff, 'CapoFret') ?? prop(t, 'CapoFret'), 'Fret')))), drums, bars: out, leftOut: left }

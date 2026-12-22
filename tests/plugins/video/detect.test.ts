@@ -280,3 +280,16 @@ test('a round is known again when the tab moves up or down near its end', () => 
   expect(kept.filter(k => k.t > len && k.sameAs === null).map(k => k.t)).toEqual([])
   expect(kept.filter(k => k.t < len && k.sameAs !== null)).toEqual([])
 })
+test('a second round that ends differently is not switched off', () => {
+  for (const differs of [80, 120, 160]) {
+    const a = strip(5, 1000), b = a.map((row, y) => row.map((v, x) => (x < 1000 - differs ? v : strip(9, 1000)[y]![x]!))), len = 11.2
+    const kept = run(22.4, t => gray([{ px: t < len ? a : b, x: -Math.round((t % len) * 60), y: 40 }], { bar: 110 }))
+    const second = kept.filter(k => k.t > len)
+    expect(second[0]!.sameAs, `${differs}`).not.toBeNull()
+    expect(second.at(-1)!.sameAs, `${differs}`).toBeNull()
+  }
+})
+test('a second round that goes on past the first keeps its new end', () => {
+  const long = strip(5, 1400), kept = run(24, t => gray([{ px: long, x: -Math.round((t < 10.2 ? t : t - 10.2) * 60), y: 40 }], { bar: 110 }))
+  expect(kept.at(-1)!.sameAs).toBeNull()
+})

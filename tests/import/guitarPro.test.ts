@@ -144,3 +144,8 @@ test('a file with drums only, a zip without a song and broken XML are clear mess
   packed.fill(255, 60, 200)
   await expect(readImport(packed)).rejects.toThrow('damaged')
 })
+test('a small file that grows without end when opened is refused', async () => {
+  const many = Array(400).fill('0').join(' ')
+  const xml = gpif().replace('<Beats>0 1 0</Beats>', `<Beats>${many}</Beats>`).replace(/<MasterBars>.*<\/MasterBars>/s, `<MasterBars>${'<MasterBar><Time>4/4</Time><Bars>9 0</Bars></MasterBar>'.repeat(2000)}</MasterBars>`)
+  await expect(readImport(await zip('Content/score.gpif', xml, true))).rejects.toThrow('too many notes')
+}, 20000)

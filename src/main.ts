@@ -28,11 +28,11 @@ if (root) {
     const { desktop, bridge, frame, hooks } = await shell
     const memory = desktop.fileMemory(localStorage)
     const [{ desktopAi }, { openAiSettings }, invoke] = await Promise.all([import('./io/ai'), import('./ui/aiSettings'), desktop.rawInvoke()])
-    const [{ desktopFetch }, { tauriUpdater }] = await Promise.all([import('./io/fetchPage'), import('./io/updates')])
+    const [{ desktopFetch }, { tauriUpdater, justUpdated }] = await Promise.all([import('./io/fetchPage'), import('./io/updates')])
     const ai = desktopAi(invoke, localStorage, () => openAiSettings(document.body, { invoke, storage: localStorage }))
     const app = mountApp(frame?.content ?? root, {
       ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
-      lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke), updater: await tauriUpdater(),
+      lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke), updater: await tauriUpdater(localStorage),
       desktop: { ...hooks, setTitle: title => { frame?.setTitle(title); hooks.setTitle(title) } },
     })
     await app.ready
@@ -43,7 +43,7 @@ if (root) {
       desktop.readSong(bridge, path).then(f => app.openText(f.name, f.text, f.handle, { ask: true })).catch(show)
     }).catch(show)
     try {
-      const file = await desktop.initialFile(bridge)
+      const file = justUpdated(localStorage) ? null : await desktop.initialFile(bridge)
       if (file) await app.openText(file.name, file.text, file.handle, { ask: true })
     } catch (e) {
       show(e)

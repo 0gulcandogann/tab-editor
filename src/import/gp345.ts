@@ -5,7 +5,7 @@
  */
 import { MAX_FRET } from '../core/edits'
 import type { Beat, Duration, Note, TimeSig } from '../core/model'
-import { ImportError, MAX_BARS, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
+import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
 
 const DAMAGED = 'The file is damaged or not complete.'
 
@@ -122,6 +122,7 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
 
   // ---- the bars ----
   /** the last fret on each string, for ties, by track */
+  let total = 0
   const sounding = tracks.map(() => new Map<number, number>())
   for (const head of heads) tracks.forEach((track, t) => {
     const voices: NewBeat[][] = []
@@ -129,7 +130,10 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
       const beats: NewBeat[] = []
       // the second voice has its own ties
       const frets = voice ? new Map(sounding[t]) : sounding[t]!
-      for (let n = r.int(); n > 0; n--) beats.push(readBeat(track, frets))
+      for (let n = r.int(); n > 0; n--) {
+        if (++total > MAX_BEATS) throw new ImportError(TOO_MANY)
+        beats.push(readBeat(track, frets))
+      }
       voices.push(beats)
     }
     if (major === 5 && !r.done) r.byte() // line break; missing after the very last bar

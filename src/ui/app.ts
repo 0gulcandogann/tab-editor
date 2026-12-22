@@ -368,7 +368,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     pending = null
     openImport(root.querySelector<HTMLElement>('.app')!, {
       ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
-      strings: () => store.get().tuning.length,
+      tuning: () => ({ tuning: store.get().tuning, capo: store.get().capo }),
       open(score, name) {
         if (!mayDiscard()) return false
         load(score, `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Tab'}.tabe`)
