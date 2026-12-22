@@ -206,3 +206,5 @@ svg.tab { display: block; font-family: var(--mono); }
 .tfi-problem { color: var(--accent); }
 .tfi-spin { width: 12px; height: 12px; border: 2px solid var(--ink-25); border-top-color: var(--accent); border-radius: 50%; animation: tfi-spin .8s linear infinite; }
 @keyframes tfi-spin { to { transform: rotate(360deg); } }
+
+svg.tab { cursor: text; }

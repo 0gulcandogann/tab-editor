@@ -80,7 +80,7 @@ Screenshots rarely show the rhythm, so check the note lengths after reading.
 
 ## Keyboard
 
-The cursor sits on one string of one beat. Everything can be done from the keyboard.
+The cursor sits on one string of one beat. Everything can be done from the keyboard. You can also click a string or a note to put the cursor there, and `Shift`-click to select bars.
 
 | Key | Action |
 |---|---|

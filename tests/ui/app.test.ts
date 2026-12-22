@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { mountApp } from '../../src/ui/app'
+import { layoutTab, tabTop, TAB } from '../../src/render/tabLayout'
 
 let t = 0
 function press(key: string, mods: { ctrlKey?: boolean; shiftKey?: boolean } = {}) {
@@ -316,4 +317,36 @@ test('the bend button shows the amount of the cursor note; ghost, let ring and h
   press('b'); expect(bendBtn()).toBe('b full')
   press('b'); expect(bendBtn()).toBe('b ½')
   for (const k of ['g', 'i', 'n']) expect(root.querySelector(`.toolbar [data-key="${k}"]`)).not.toBeNull()
+})
+
+function clickTab(root: HTMLElement, x: number, y: number, mods: MouseEventInit = {}) {
+  root.querySelector('svg.tab')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y, ...mods }))
+}
+const pos = (root: HTMLElement) => root.querySelector('.status .pos')!.textContent
+
+test('clicking a string moves the cursor there and typing writes on it', () => {
+  const { root, app } = mount()
+  const layout = layoutTab(app.store.get(), 900)
+  const sys = layout.systems[0]!, bb = sys.beats[0]!
+  clickTab(root, bb.x, tabTop(sys) + 2 * TAB.stringGap)
+  expect(pos(root)).toBe('bar 1 · beat 1 · string 3')
+  press('7')
+  expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([{ string: 2, fret: 7 }])
+})
+
+test('shift+click selects bars, a plain click drops the selection, a right click does nothing', () => {
+  const { root, app } = mount()
+  typeBars(3)
+  const layout = layoutTab(app.store.get(), 900)
+  const beatOf = (ref: number) => {
+    const sys = layout.systems.find(s => s.beats.some(b => b.ref === ref))!
+    return { x: sys.beats.find(b => b.ref === ref)!.x, y: tabTop(sys) }
+  }
+  clickTab(root, beatOf(0).x, beatOf(0).y)
+  clickTab(root, beatOf(2).x, beatOf(2).y, { shiftKey: true })
+  expect(pos(root)).toContain('3 bars selected')
+  clickTab(root, beatOf(1).x, beatOf(1).y, { button: 2 })
+  expect(pos(root)).toContain('3 bars selected')
+  clickTab(root, beatOf(1).x, beatOf(1).y)
+  expect(pos(root)).toBe('bar 2 · beat 1 · string 1')
 })

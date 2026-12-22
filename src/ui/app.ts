@@ -9,7 +9,8 @@ import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
-import { layoutTab } from '../render/tabLayout'
+import { hitTest } from '../editor/hitTest'
+import { layoutTab, type TabLayout } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
@@ -199,6 +200,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     run: id => { void host.runCommand(id) },
   }, signal)
 
+  /** the layout on screen, for mouse clicks */
+  let layout: TabLayout | null = null
   function render() {
     const score = store.get()
     const refs = readingOrder(score)
@@ -209,7 +212,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const curBeats = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats.length ?? 1
     cursor = { ...cursor, beat: Math.max(0, Math.min(cursor.beat, curBeats - 1)), string: Math.max(0, Math.min(cursor.string, score.tuning.length - 1)) }
     const width = Math.max(320, editor.clientWidth || 900)
-    editor.innerHTML = renderTabSvg(score, layoutTab(score, width), cursor)
+    layout = layoutTab(score, width)
+    editor.innerHTML = renderTabSvg(score, layout, cursor)
 
     const ref = refs[cursor.ref]
     sidebar.render()
@@ -444,6 +448,21 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     e.preventDefault()
     pending = null
     clipboardKey('v')
+  }, { signal })
+
+  // a click puts the cursor on that beat and string; Shift+click selects bars up to it
+  editor.addEventListener('mousedown', e => {
+    const svg = editor.querySelector('svg.tab')
+    if (e.button !== 0 || !svg || !layout) return
+    const box = svg.getBoundingClientRect()
+    const hit = hitTest(layout, store.get().tuning.length, e.clientX - box.left, e.clientY - box.top)
+    if (!hit) return
+    e.preventDefault() // no text selection in the score
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // keys go to the score again
+    pending = null
+    const anchor = e.shiftKey ? (cursor.anchor ?? cursor.ref) : undefined
+    cursor = { ...collapse(cursor), ref: hit.ref, beat: hit.beat, string: hit.string ?? cursor.string, ...(anchor !== undefined ? { anchor } : {}) }
+    render()
   }, { signal })
 
   root.addEventListener('click', e => {
