@@ -27,3 +27,15 @@ export function gray(places: Place[], opts: { paper?: number | ((x: number, y: n
   if (opts.mix) for (let i = 0; i < data.length; i++) data[i] = Math.round(data[i]! * (1 - opts.mix.f) + opts.mix.with.data[i]! * opts.mix.f)
   return { width: W, height: H, data }
 }
+
+/** A staff with single notes: [column 0-15, string 0-5, shape]. */
+export function notes(list: [number, number, number][], len = 280): boolean[][] {
+  const px = Array.from({ length: 60 }, () => Array<boolean>(len).fill(false))
+  for (let l = 0; l < 6; l++) px[4 + l * 10]!.fill(true)
+  for (const [col, str, shape] of list) for (let j = -3; j <= 3; j++) for (let i = 0; i < 5; i++) {
+    const on = (0b101101110011010 >> ((i * (shape + 2) + (j + 3) * (shape + 1)) % 15)) & 1
+    const row = px[4 + str * 10 + j]
+    if (row && on) row[8 + col * 16 + i] = true
+  }
+  return px
+}

@@ -145,7 +145,7 @@ test('Read again refuses once the user has written in the bar, or removed it', a
   s.app.store.apply([{ type: 'setNote', measureId: id, beat: 0, string: 0, fret: 9 }])
   await s.click('reread')
   expect(s.frets()).toEqual([0, 9, 8])
-  expect(s.panel.textContent).toContain('no longer empty')
+  expect(s.panel.textContent).toContain('changed since it was read')
 })
 
 test('Cancel, Clear or closing the app during a read stops it and inserts nothing', async () => {
@@ -208,4 +208,42 @@ test('keys typed in the dialog do not reach the song; Escape closes it', async (
   expect(s.app.store.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([])
   key('Escape'); await settle()
   expect(s.dlg()).toBeNull()
+})
+
+test('Read again inside a scroll puts the better join in the song', async () => {
+  const B = (fret: number, left: number, right: number, cutLeft = false, cutRight = false) => ({ ...frameOf(fret).bars[0]!, left, right, cutLeft, cutRight })
+  const F = (bars: object[], readable = true) => ({ ...frameOf(0), readable, bars })
+  // bars 0.5 wide; frames 0.4 apart
+  const frames = [F([B(1, 0, 0.5), B(2, 0.5, 1)]), F([B(12, 0, 0.1, true), B(2, 0.1, 0.6), B(13, 0.6, 1, false, true)]), F([B(13, 0, 0.2, true), B(3, 0.2, 0.7), B(14, 0.7, 1, false, true)])]
+  let bad = true
+  const s = await setup({ kept: [k(0), k(4, { how: 'scroll', shift: 0.4 }), k(8, { how: 'scroll', shift: 0.4 })],
+    ai: async req => ({ frames: req.images.map(i => (i.data[0] === 4 && bad ? F([], false) : frames[i.data[0]! / 4])) }) })
+  await s.toFrames(); await s.click('read')
+  expect(s.frets()).toContain('-')
+  bad = false
+  await s.click('reread')
+  expect(s.frets()).toEqual([1, 2, 3, 14])
+  s.app.store.undo()
+  expect(s.frets()).toContain('-')
+})
+
+test('folding the panel while recording ends the recording', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  try {
+    const s = await setup()
+    await s.click('record')
+    s.panel.hidden = true
+    vi.advanceTimersByTime(1100)
+    expect(s.rec.stop).toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})
+
+test('when no frame could be read, Retry asks the AI again', async () => {
+  let bad = true
+  const s = await setup({ ai: async req => ({ frames: req.images.map(i => frameOf(i.data[0]!, bad ? 'unread' : 'ok')) }) })
+  await s.toFrames(); await s.click('read')
+  expect(s.panel.textContent).toContain('could not be read')
+  bad = false
+  await s.click('retry')
+  expect(s.frets()).toEqual([0, 4, 8])
 })

@@ -2,9 +2,9 @@
  * The video side of the panel. Marking the tab and choosing frames happen in a dialog, where the
  * picture is large enough; reading and its result show in the panel, so the song stays usable.
  */
-import type { AiAccess, Edit, PluginContext } from '../../api'
-import { newId, type Score } from '../../../core/model'
-import { answerToMeasures, insertDraft } from '../answer'
+import type { AiAccess, PluginContext } from '../../api'
+import { newId, type Measure, type Score } from '../../../core/model'
+import { AnswerError, answerToMeasures, insertDraft } from '../answer'
 import type { Kept } from './detect'
 import type { FrameAnswer } from './frames'
 import { joinFrames, pickFrames, type Joined } from './join'
@@ -46,8 +46,8 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   let on: boolean[] = []
   let reader: Reader | null = null
   let read: Kept[] = []
-  /** the joined result in the song: the id of each bar, in order */
-  let placed: { joined: Joined; ids: string[] } | null = null
+  /** the joined result, and each of its bars as it went into the song */
+  let placed: { joined: Joined; bars: { id: string; notes: string }[] } | null = null
   /** what is running now; aborting it stops everything it would still do */
   let work: AbortController | null = null
   let recording: { rec: Recording; since: number } | null = null
@@ -81,7 +81,9 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   }
 
   // ---- lifetime ----
-  const closeDialog = () => { dlg?.remove(); dlg = null }
+  /** the app behind the dialog can be neither clicked nor focused */
+  const behind = (off: boolean) => { for (const el of dlg?.parentElement?.children ?? []) if (el !== dlg) el.toggleAttribute('inert', off) }
+  const closeDialog = () => { behind(false); dlg?.remove(); dlg = null }
   /** Stops whatever runs and forgets the video. */
   const reset = () => {
     work?.abort()
@@ -140,6 +142,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
         if (e.key === 'Escape') { e.preventDefault(); reset(); render() }
       })
       ;(host.closest('.app') ?? document.body).append(dlg)
+      behind(true)
     }
     dlg.innerHTML = `<div class="tfv-box"><div class="tfv-head"><h3>${esc(title)}</h3><button class="chip" data-v="close" aria-label="Close">×</button></div>${body}</div>`
     dlg.focus()
@@ -198,25 +201,27 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     const video = src!
     const ctl = work = new AbortController()
     const el = dialog('<p>Looking for the tab… <span data-role="pct">0%</span></p><progress max="1" value="0"></progress>')
+    let hint = ''
     try {
-      const found = await deps.scan(video, { from, to, region, signal: ctl.signal, onProgress: f => {
+      const found = await deps.scan(video, { from, to, region, signal: ctl.signal, onHint: h => { hint = h }, onProgress: f => {
         el.querySelector<HTMLProgressElement>('progress')!.value = f
         el.querySelector('[data-role="pct"]')!.textContent = `${Math.round(f * 100)}%`
       } })
       if (ctl.signal.aborted) return
-      if (!found.length) { setup('No tab was found in this part of the video.'); return }
+      if (!found.length) { setup(hint || 'No tab was found in this part of the video.'); return }
       kept = found
       on = found.map(k => k.sameAs === null)
-      choose()
+      choose(hint)
     } catch (e) {
       if (!ctl.signal.aborted) setup(message(e))
     }
   }
 
-  const choose = () => {
+  const choose = (hint = '') => {
     const video = src!
     const el = dialog(`
       <p class="tfv-hint">Each picture is read once. Switch off the ones without tab.</p>
+      ${hint ? `<p class="tfi-problem" role="alert">${esc(hint)}</p>` : ''}
       <div class="tfv-frames">${kept.map((k, i) => `<label class="tfv-frame"><img alt="Frame at ${clock(k.t)}"><span><input type="checkbox" data-frame="${i}" ${on[i] ? 'checked' : ''}> ${clock(k.t)}${k.sameAs !== null ? ` · same as ${clock(k.sameAs)}` : ''}</span></label>`).join('')}</div>
       <p data-role="count" role="status"></p>
       <div class="tfi-row"><button class="btn" data-v="read">Read tab</button><button class="chip" data-v="back">Back</button></div>`)
@@ -245,6 +250,17 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   ].filter(Boolean).join(' · ')
   const join = (answers: FrameAnswer[], score: Score) => joinFrames(answers.map((answer, i) => ({ kept: read[i]!, answer })), score.tuning.length)
 
+  const notesOf = (m: Measure) => JSON.stringify(m.voices.map(v => v.beats.map(b => [b.rest, b.palmMute ?? false, b.duration, b.notes])))
+  /** the bars with these ids as the song has them now */
+  const inSong = (ids: string[]) => {
+    const { measures } = ctx.score.get()
+    return ids.map(id => ({ id, notes: notesOf(measures.find(m => m.id === id)!) }))
+  }
+  const makeReader = () => {
+    const video = src!, area = region
+    return createReader(ai, read.map(k => () => video.png(k.t, area, k.rows)))
+  }
+
   const run = async () => {
     const ctl = work = new AbortController()
     const started = Date.now()
@@ -253,12 +269,15 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     note = step
     render()
     every(() => `${step} · ${Math.round((Date.now() - started) / 1000)} s`)
+    let nothingRead = false
     try {
-      const status = await ai.status()
-      if (ctl.signal.aborted) throw new Error('Cancelled.')
+      const stopped = new Promise<never>((_, no) => ctl.signal.addEventListener('abort', () => no(new Error('Cancelled.')), { once: true }))
+      stopped.catch(() => {})
+      const status = await Promise.race([ai.status(), stopped])
       if (!status.ready) throw new Error(status.problem ?? 'The AI is not set up.')
       const answers = await reader!.run({ signal: ctl.signal, onProgress: (d, n) => { step = `Reading ${Math.min(d + 1, n)} of ${n}` } })
       if (ctl.signal.aborted) throw new Error('Cancelled.')
+      nothingRead = !answers.some(a => a.hasTab && a.readable)
       // the song may have changed while this was read: use it as it is now
       const score = ctx.score.get()
       const joined = join(answers, score)
@@ -266,7 +285,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       const edits = insertDraft(score, measures, ctx.editor?.cursorSection()?.placementId ?? null, 'From video')
       ctx.score.apply(edits)
       const [add, fill] = edits
-      placed = { joined, ids: fill?.type === 'replaceMeasures' ? measures.map((_, i) => `${fill.pasteId}.${i}`) : [] }
+      placed = { joined, bars: fill?.type === 'replaceMeasures' ? inSong(measures.map((_, i) => `${fill.pasteId}.${i}`)) : [] }
       if (add?.type === 'addSection') ctx.editor?.reveal(add.sectionId)
       onTuning(tuning, joined.answer.tuning)
       state = 'done'
@@ -274,6 +293,8 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       problem = false
     } catch (e) {
       if (work !== ctl) return // cleared meanwhile
+      // nothing could be read: the next try must ask again, not join the same answers
+      if (e instanceof AnswerError && nothingRead) reader = makeReader()
       state = 'failed'
       note = message(e)
       problem = true
@@ -297,30 +318,31 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       const answers = await reader!.reread(item, ctl.signal)
       const score = ctx.score.get()
       const joined = join(answers, score)
-      const old = before.joined, holes = old.unread.filter(u => u.item === item).map(u => u.bar - 1)
-      if (joined.unread.some(u => u.item === item) && joined.answer.bars.length === old.answer.bars.length && joined.unread.length === old.unread.length) {
-        throw new Error(`${t} still could not be read.`)
-      }
-      // one empty bar may stand for a whole frame: then everything between its neighbours is new
-      const same = joined.answer.bars.length === old.answer.bars.length
-      const ids = [...before.ids], edits: Edit[] = []
-      for (const hole of same ? holes : holes.slice(0, 1)) {
-        const bars = joined.answer.bars.slice(hole, same ? hole + 1 : joined.answer.bars.length - (old.answer.bars.length - hole - 1))
-        const id = before.ids[hole]!
-        const section = score.sections.find(s => s.measureIds.includes(id))
-        const measure = score.measures.find(m => m.id === id)
-        if (!section || !measure) throw new Error('The empty bar is no longer in the song. Nothing was changed.')
-        if (measure.voices.some(v => v.beats.some(b => b.notes.length))) throw new Error('The bar is no longer empty. Nothing was changed.')
-        if (!bars.length) continue
-        const { measures } = answerToMeasures({ ...joined.answer, bars }, score)
-        delete measures[0]!.timeSignature
-        if (measure.timeSignature) measures[0]!.timeSignature = measure.timeSignature
-        const pasteId = newId()
-        edits.push({ type: 'replaceMeasures', sectionId: section.id, from: section.measureIds.indexOf(id), count: 1, pasteId, measures })
-        ids.splice(hole, 1, ...measures.map((_, i) => `${pasteId}.${i}`))
-      }
-      if (edits.length) ctx.score.apply(edits)
-      placed = { joined, ids }
+      const was = before.joined.answer.bars.map(b => JSON.stringify(b)), now = joined.answer.bars.map(b => JSON.stringify(b))
+      // only the bars between the first and the last difference are replaced
+      let head = 0, tail = 0
+      while (head < Math.min(was.length, now.length) && was[head] === now[head]) head++
+      while (tail < Math.min(was.length, now.length) - head && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail++
+      if (joined.unread.some(u => u.item === item) || (head === was.length && head === now.length)) throw new Error(`${t} still could not be read.`)
+      if (head === now.length - tail) head > 0 ? head-- : tail-- // never replace bars with nothing: take a neighbour along
+      const old = before.bars.slice(head, was.length - tail)
+      const id = old[0]?.id
+      const section = score.sections.find(s => id !== undefined && s.measureIds.includes(id))
+      const from = section?.measureIds.indexOf(id!) ?? -1
+      old.forEach((b, i) => {
+        const m = score.measures.find(x => x.id === b.id)
+        if (!m || section?.measureIds[from + i] !== b.id || notesOf(m) !== b.notes) throw new Error(`Bar ${head + i + 1} was changed since it was read. Nothing was replaced.`)
+      })
+      if (!section) throw new Error('These bars are no longer in the song. Nothing was replaced.')
+      const { measures } = answerToMeasures({ ...joined.answer, bars: joined.answer.bars.slice(head, now.length - tail) }, score)
+      const meter = score.measures.find(m => m.id === id)?.timeSignature
+      delete measures[0]!.timeSignature
+      if (meter) measures[0]!.timeSignature = meter
+      const pasteId = newId()
+      ctx.score.apply([{ type: 'replaceMeasures', sectionId: section.id, from, count: old.length, pasteId, measures }])
+      const bars = [...before.bars]
+      bars.splice(head, old.length, ...inSong(measures.map((_, i) => `${pasteId}.${i}`)))
+      placed = { joined, bars }
       result = summary(joined)
     } catch (e) {
       if (work !== ctl) return
@@ -344,7 +366,11 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       recording = { rec, since: Date.now() }
       state = 'recording'
       render()
-      every(() => `Recording ${clock((Date.now() - recording!.since) / 1000)}`)
+      every(() => {
+        // with the panel folded nothing would show that the screen is still being recorded
+        if (host.closest('[hidden]')) rec.stop()
+        return `Recording ${clock((Date.now() - (recording?.since ?? Date.now())) / 1000)}`
+      })
     } catch (e) {
       if (ctl.signal.aborted) return
       // closing the system's dialog is not a problem to report
@@ -362,9 +388,8 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       case 'scan': void find(); break
       case 'back': setup(); break
       case 'read': {
-        const video = src!, area = region
         read = pickFrames(kept, on)
-        reader = createReader(ai, read.map(k => () => video.png(k.t, area, k.rows)))
+        reader = makeReader()
         closeDialog()
         void run()
         break

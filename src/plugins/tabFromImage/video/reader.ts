@@ -17,6 +17,9 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[]): 
   const batches: number[][] = []
   for (let i = 0; i < frames.length; i += PER_REQUEST) batches.push(frames.slice(i, i + PER_REQUEST).map((_, k) => i + k))
 
+  /** the last request, which the service may still be stopping after Cancel */
+  let last: Promise<unknown> = Promise.resolve()
+
   const ask = async (items: number[], signal: AbortSignal) => {
     const cancelled = new Promise<never>((_, reject) => {
       const stop = () => reject(new Error('Cancelled.'))
@@ -24,7 +27,10 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[]): 
       else signal.addEventListener('abort', stop, { once: true })
     })
     cancelled.catch(() => {})
+    const before = Promise.race([last, new Promise(r => setTimeout(r, 4000))])
     const work = (async () => {
+      await before // the service takes one request at a time
+      if (signal.aborted) throw new Error('Cancelled.')
       const images: AiImage[] = []
       for (const i of items) {
         images.push(await frames[i]!())
@@ -32,7 +38,7 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[]): 
       }
       return parseFrames(await ai.run({ prompt: buildFramesPrompt(items.length), images, schema: FRAMES_SCHEMA }, { signal }), items.length)
     })()
-    work.catch(() => {})
+    last = work.catch(() => {})
     // the service may still answer after Cancel; that answer is dropped
     const got = await Promise.race([work, cancelled])
     items.forEach((i, k) => { answers[i] = got[k]! })

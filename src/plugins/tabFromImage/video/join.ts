@@ -31,6 +31,8 @@ interface Placed {
   right: number
   /** 2 complete, 1 cut off at the edge, 0 not readable */
   quality: 0 | 1 | 2
+  cutLeft: boolean
+  cutRight: boolean
   item: number
   t: number
   check: boolean
@@ -40,7 +42,7 @@ export interface Joined {
   answer: TabAnswer
   /** empty bars standing for something that could not be read; `bar` counts from 1 */
   unread: { t: number; bar: number; item: number }[]
-  /** bars read differently in two frames, counted from 1 */
+  /** bars read differently in two frames, or never seen whole; counted from 1 */
   check: number[]
 }
 
@@ -57,7 +59,7 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
     if (kept.how === 'scroll') offset += kept.shift
     else { endRun(); offset = 0 }
     if (!answer.hasTab) return
-    const at = { item, t: kept.t, check: false }
+    const at = { item, t: kept.t, check: false, cutLeft: false, cutRight: false }
     if (!answer.readable || !answer.bars.length) {
       // the new part of this frame is at its right
       const x = offset + 1 - (kept.how === 'scroll' ? kept.shift / 2 : 0.5)
@@ -66,14 +68,20 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
     }
     answer.bars.forEach(b => {
       const bad = !b.beats.length || barProblem(b.beats, range) !== null
-      const bar: Placed = { ...at, beats: bad ? EMPTY : b.beats, left: offset + b.left, right: offset + b.right, quality: bad ? 0 : b.cutLeft || b.cutRight ? 1 : 2 }
+      const bar: Placed = { ...at, beats: bad ? EMPTY : b.beats, left: offset + b.left, right: offset + b.right, quality: bad ? 0 : b.cutLeft || b.cutRight ? 1 : 2, cutLeft: b.cutLeft, cutRight: b.cutRight }
       if (kept.how !== 'scroll') { run.push(bar); return } // reading order; the frame may have several lines
-      const twin = run.findIndex(p => p.item !== item && samePlace(p, bar))
+      const twin = run.findIndex(p => p.item !== item && (samePlace(p, bar) || twoEnds(p, bar) || twoEnds(bar, p)))
       if (twin < 0) { place(run, bar); return }
       const old = run[twin]!
       if (old.quality > bar.quality) return
       const differ = old.quality === 2 && bar.quality === 2 && JSON.stringify(old.beats) !== JSON.stringify(bar.beats)
-      if (old.quality === 1 && bar.quality === 1 && old.right - old.left >= bar.right - bar.left) return
+      if (old.quality === 1 && bar.quality === 1) {
+        // two parts of one bar: keep the longer reading, remember the whole stretch
+        const longer = old.right - old.left >= bar.right - bar.left ? old : bar
+        run[twin] = { ...longer, left: Math.min(old.left, bar.left), right: Math.max(old.right, bar.right),
+          cutLeft: (old.left < bar.left ? old : bar).cutLeft, cutRight: (old.right > bar.right ? old : bar).cutRight }
+        return
+      }
       run[twin] = { ...bar, check: old.check || differ }
     })
   })
@@ -89,7 +97,7 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
       confidence: shown.reduce((c, a) => (rank[a.confidence] < rank[c] ? a.confidence : c), 'high' as TabAnswer['confidence']),
     },
     unread: all.flatMap((b, i) => (b.quality === 0 ? [{ t: b.t, bar: i + 1, item: b.item }] : [])),
-    check: all.flatMap((b, i) => (b.check ? [i + 1] : [])),
+    check: all.flatMap((b, i) => (b.check || b.quality === 1 ? [i + 1] : [])),
   }
 }
 
@@ -104,6 +112,9 @@ function samePlace(a: Placed, b: Placed): boolean {
   const short = Math.min(a.right - a.left, b.right - b.left)
   return short > 0 && Math.min(a.right, b.right) - Math.max(a.left, b.left) >= short / 2
 }
+
+/** `a` runs off its frame's right edge and `b` off its frame's left edge, over the same stretch: one wide bar. */
+const twoEnds = (a: Placed, b: Placed) => a.cutRight && b.cutLeft && a.left <= b.left && b.left <= a.right
 
 /** Inserts by position within a scrolling run. */
 function place(run: Placed[], bar: Placed) {

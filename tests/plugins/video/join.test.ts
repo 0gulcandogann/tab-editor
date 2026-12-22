@@ -138,3 +138,14 @@ test('one slip onto a string the song lacks empties one bar; a whole tab on it i
   const seven = joinFrames([{ kept: kept(0, 'start'), answer: frame([on7(), bar(2)]) }], 6)
   expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6.')
 })
+
+test('a bar too wide for any frame is there once and is in check', () => {
+  // bars 0.8 wide, frames 0.5 apart: bar 2 spans 0.8-1.6, whole in no frame
+  const r = joinFrames([
+    { kept: kept(0, 'start'), answer: frame([bar(1, { left: 0, right: 0.8 }), bar(21, { left: 0.8, right: 1, cutRight: true })]) },
+    { kept: kept(3, 'scroll', 0.5), answer: frame([bar(11, { left: 0, right: 0.3, cutLeft: true }), bar(22, { left: 0.3, right: 1, cutRight: true })]) },
+    { kept: kept(6, 'scroll', 0.5), answer: frame([bar(23, { left: 0, right: 0.6, cutLeft: true }), bar(3, { left: 0.6, right: 1, cutRight: true })]) },
+  ], 6)
+  expect(frets(r)).toEqual([1, 22, 3])
+  expect(r.check).toEqual([2, 3])
+})

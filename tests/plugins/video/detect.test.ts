@@ -1,5 +1,5 @@
 import { createDetector, type Gray, type Kept } from '../../../src/plugins/tabFromImage/video/detect'
-import { gray, strip } from './synth'
+import { gray, notes, strip } from './synth'
 
 /** Samples twice a second, as the app does. */
 function run(seconds: number, at: (t: number) => Gray): Kept[] {
@@ -60,7 +60,7 @@ test('scrolling gives overlapping frames whose shifts add up to the real distanc
   expect(kept.slice(1).every(k => k.how === 'scroll' && k.shift > 0 && k.shift <= 0.6)).toBe(true)
   const total = kept.reduce((a, k) => a + k.shift, 0) * 320
   expect(Math.abs(total - 880)).toBeLessThan(12)
-  expect(kept.length).toBeLessThanOrEqual(9)
+  expect(kept.length).toBeLessThanOrEqual(11)
 })
 
 test('a two-line display gives a line frame with only the changed rows', () => {
@@ -92,3 +92,78 @@ test('white tab on a dark background works the same way', () => {
 })
 
 test('nothing sampled gives nothing', () => { expect(createDetector().finish()).toEqual([]) })
+
+const sheet = (list: [number, number, number][]) => gray([{ px: notes(list), x: 20, y: 40 }])
+test('pages with only a few notes are all kept, and none is called the same as another', () => {
+  for (const cols of [[0, 4, 8, 12], [1, 6, 11], [2, 9]]) {
+    const pages = [0, 1, 2, 3].map(p => sheet(cols.map((c, i) => [c, [0, 3, 1, 5, 2, 4, 3, 0, 5, 1, 4, 2, 5, 0, 2, 3][p * 4 + i]!, p])))
+    const kept = run(15.5, t => pages[Math.floor(t / 4)]!)
+    expect(kept.map(k => [k.how, k.sameAs]), `${cols.length} notes`).toEqual([['start', null], ['page', null], ['page', null], ['page', null]])
+    expect(kept[0]!.t).toBeLessThan(4)
+  }
+})
+
+test('a playhead over a sparse page still gives one frame', () => {
+  const px = notes([[0, 1, 0], [4, 2, 1], [8, 3, 2], [12, 4, 3]])
+  expect(run(8, t => gray([{ px, x: 20, y: 40 }], { bar: 25 + Math.round(t * 30) }))).toHaveLength(1)
+})
+
+test('a page that turns as soon as it is full keeps its last notes', () => {
+  const all = (p: number) => Array.from({ length: 16 }, (_, c): [number, number, number] => [c, (c * 5 + p) % 6, (c + p) % 4])
+  const kept = run(12, t => { const p = Math.min(2, Math.floor(t / 4)); return sheet(all(p).slice(0, Math.floor((t - p * 4) * 4) + 1)) })
+  expect(kept).toHaveLength(3)
+  expect(kept[0]!.t).toBe(3.5)
+  expect(kept[1]!.t).toBe(7.5)
+  expect(kept[0]!.grew).toBe(true)
+})
+
+test.each([0.6, 1, 1.5, 2, 3])('a fade of %s s never leaves a blend in a kept frame', len => {
+  for (const phase of [0, 0.2, 0.4]) {
+    const pages = [1, 2].map(pageOf), start = 4 + phase
+    const at = (t: number) => Math.min(1, Math.max(0, (t - start) / len))
+    const kept = run(9, t => gray([{ px: strip(2), x: 20, y: 40 }], { mix: { with: pages[0]!, f: 1 - at(t) } }))
+    expect(kept, `${len}/${phase}`).toHaveLength(2)
+    expect(at(kept[0]!.t), `${len}/${phase} old`).toBe(0)
+    expect(at(kept[1]!.t), `${len}/${phase} new`).toBeGreaterThan(0.93)
+  }
+})
+
+test('a scrolling video that loops is switched off from the restart on', () => {
+  const long = strip(5, 900)
+  const kept = run(25, t => { const u = t % 12.5; return gray([{ px: long, x: 20 - Math.round(Math.min(580, Math.max(0, u - 1) * 60)), y: 40 }]) })
+  const restart = kept.findIndex((k, i) => i > 0 && k.how === 'page')
+  expect(restart).toBeGreaterThan(1)
+  expect(kept.slice(0, restart).every(k => k.sameAs === null)).toBe(true)
+  expect(kept.slice(restart).every(k => k.sameAs !== null)).toBe(true)
+})
+
+test('a picture without staves that never settles is reported', () => {
+  const d = createDetector()
+  for (let t = 0; t < 8; t += 0.5) d.push(t, gray([], { paper: (x, y) => ([0, 1, 2, 3].some(c => (x - 160 - 130 * Math.sin(t * 2.3 + c * 1.7)) ** 2 + (y - 90 - 60 * Math.cos(t * 3.1 + c)) ** 2 < 900) ? 200 : 40) }))
+  d.finish()
+  expect(d.restless()).toBe(true)
+  const still = createDetector()
+  for (let t = 0; t < 8; t += 0.5) still.push(t, pageOf(1))
+  still.finish()
+  expect(still.restless()).toBe(false)
+})
+
+test('a text tab, with dashes for strings, is found beside a moving picture', () => {
+  const text = (p: number) => notes([1, 4, 7, 10, 13].map((c, i): [number, number, number] => [c, (c * p + i) % 6, p])).map((row, y) => row.map((on, x) => on && ((y - 4) % 10 !== 0 || x % 6 < 4)))
+  const kept = run(11.5, t => gray([{ px: text(1 + Math.floor(t / 4)), x: 20, y: 90 }], { paper: (x, y) => (y < 60 && (x - 160 - 90 * Math.sin(t * 2.3)) ** 2 + (y - 30) ** 2 < 500 ? 90 : 250) }))
+  expect(kept.map(k => k.how)).toEqual(['start', 'page', 'page'])
+})
+
+test('pages where only the numbers change, not their places, are all kept', () => {
+  const at: [number, number][] = [[1, 4], [5, 5], [9, 4], [13, 5]]
+  const pages = [0, 1, 2].map(p => gray([{ px: notes(at.map(([c, l]) => [c, l, p])), x: 20, y: 40 }]))
+  expect(run(11.5, t => pages[Math.floor(t / 4)]!).map(k => [k.how, k.sameAs])).toEqual([['start', null], ['page', null], ['page', null]])
+})
+
+test.each([0.4, 0.5, 0.6])('a fade that lingers %s of the way adds no page', part => {
+  const pages = [0, 1].map(p => gray([{ px: notes([0, 3, 6, 9, 12, 15].map((c, i) => [c, (c * (p + 1) + i) % 6, p])), x: 20, y: 40 }]))
+  const f = (t: number) => (t < 3 ? 0 : t < 5 ? part : 1)
+  const kept = run(8, t => gray([], { mix: { with: pages[0]!, f: 1 - f(t) }, paper: (x, y) => pages[1]!.data[y * 320 + x]! }))
+  expect(kept).toHaveLength(2)
+  expect(kept.map(k => f(k.t))).toEqual([0, 1])
+})

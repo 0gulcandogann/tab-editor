@@ -1,7 +1,7 @@
 /** Pictures out of a video, taken in the page: nothing is uploaded and no other program is needed. */
 import type { AiImage } from '../../api'
 import { MAX_IMAGE_BYTES } from '../images'
-import { createDetector, type Gray, type Kept } from './detect'
+import { createDetector, isFuller, type Gray, type Kept } from './detect'
 
 export const MAX_SECONDS = 600
 const SAMPLE_WIDTH = 480
@@ -39,14 +39,14 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
     URL.revokeObjectURL(url)
   }
   /** Starts something and waits for its event; an error or silence rejects. */
-  const until = (event: string, start: () => void, problem: string) => new Promise<void>((resolve, reject) => {
+  const until = (event: string, start: () => void, problem: string, there = () => true) => new Promise<void>((resolve, reject) => {
     const end = (act: () => void) => {
       clearTimeout(timer)
       video.removeEventListener(event, ok)
       video.removeEventListener('error', bad)
       act()
     }
-    const ok = () => end(resolve)
+    const ok = () => { if (there()) end(resolve) } // a late event of an earlier seek is not ours
     const bad = () => end(() => reject(new Error(problem)))
     const timer = setTimeout(bad, timeout)
     video.addEventListener(event, ok)
@@ -76,7 +76,7 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
     const job = queue.then(async () => {
       if (!open) throw new Error('Cancelled.')
       const to = Math.min(Math.max(0, t), Math.max(0, duration - 0.05))
-      await until('seeked', () => { video.currentTime = to }, `The video stopped responding at ${clock(t)}.`)
+      await until('seeked', () => { video.currentTime = to }, `The video stopped responding at ${clock(t)}.`, () => Math.abs(video.currentTime - to) < 0.2)
       return take()
     })
     queue = job.catch(() => {})
@@ -118,6 +118,8 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
 /** Samples the video twice a second and returns the frames where the tab changes. */
 export async function scan(src: VideoSource, o: {
   from: number; to: number; region: Region; signal: AbortSignal; onProgress(fraction: number): void
+  /** a hint for the user about the result */
+  onHint?(text: string): void
 }): Promise<Kept[]> {
   const detector = createDetector()
   const steps = Math.max(0, Math.floor((o.to - o.from) / STEP + 1e-6))
@@ -128,5 +130,17 @@ export async function scan(src: VideoSource, o: {
     o.onProgress((i + 1) / (steps + 1))
   }
   if (o.signal.aborted) throw new Error('Cancelled.')
-  return detector.finish()
+  const kept = detector.finish()
+  // a page that was filling in may have got its last notes between two samples
+  for (const [i, k] of kept.entries()) {
+    if (!k.grew || kept[i + 1]?.how === 'scroll') continue
+    let best = await src.gray(k.t, o.region)
+    for (let t = k.t + 0.1; t < k.t + STEP && t <= o.to; t += 0.1) {
+      if (o.signal.aborted) throw new Error('Cancelled.')
+      const g = await src.gray(t, o.region)
+      if (isFuller(best, g)) { best = g; k.t = t }
+    }
+  }
+  if (detector.restless()) o.onHint?.('The picture kept moving, so pages may be missing. Go back and draw a tighter box around the tab.')
+  return kept
 }

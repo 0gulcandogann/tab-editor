@@ -18,21 +18,29 @@ export interface Kept {
   rows: { top: number; bottom: number } | null
   /** time of an identical earlier frame */
   sameAs: number | null
+  /** the page was still filling in shortly before `t`, so a slightly later moment may show more */
+  grew?: true
 }
 
 interface Band { top: number; bottom: number; lines: number[] }
-interface View { w: number; h: number; ink: Uint8Array; near: Uint8Array; bands: Band[]; amount: number; cols: Float32Array | null }
+interface View { w: number; h: number; data: Uint8Array; ink: Uint8Array; near: Uint8Array;
+  /** how far each pixel stands out from its surroundings */
+  strength: Uint8Array; bands: Band[]; amount: number; cols: Float32Array | null }
 
 const CELLS = 32
-/** A change this narrow (in cells of the width) is a playhead or a highlighted note. */
-const NARROW = 4
+/** Ink over this share of a staff's height in one cell is a playhead or a bar line, not a note. */
+const TALL = 0.6
+/** Below this likeness a number is another number. */
+const ALIKE = 0.92
+/** A picture is still while its strokes keep this share of their strength; below it, it is fading. */
+const STEADY = 0.93
 /** A stroke differs from its surroundings by this share of the local contrast; paper beside it does not. */
 const STROKE = 0.45
 const MIN_CONTRAST = 40
 const BINS = 14
 const MIN_LINES = 4
 /** Keep a new frame once a scrolling tab has moved this far, so neighbours overlap. */
-const SCROLL_KEEP = 0.4
+const SCROLL_KEEP = 0.3
 const SCROLL_MAX = 0.55
 
 /** The smallest or largest value in the square around each pixel. */
@@ -60,14 +68,16 @@ function look(g: Gray): View {
   }
   const rad = Math.max(3, Math.round(w / 64))
   const low = spread(data, w, h, rad, Math.min), high = spread(data, w, h, rad, Math.max)
-  const ink = new Uint8Array(w * h)
+  const ink = new Uint8Array(w * h), strength = new Uint8Array(w * h)
   for (let y = 0; y < h; y++) {
     const y0 = Math.max(0, y - rad), y1 = Math.min(h, y + rad + 1)
     for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - rad), x1 = Math.min(w, x + rad + 1)
       const mean = (sum[y1 * (w + 1) + x1]! - sum[y0 * (w + 1) + x1]! - sum[y1 * (w + 1) + x0]! + sum[y0 * (w + 1) + x0]!) / ((x1 - x0) * (y1 - y0))
+      const off = Math.abs(data[y * w + x]! - mean)
+      strength[y * w + x] = off
       const contrast = high[y * w + x]! - low[y * w + x]!
-      if (contrast >= MIN_CONTRAST && Math.abs(data[y * w + x]! - mean) > contrast * STROKE) ink[y * w + x] = 1
+      if (contrast >= MIN_CONTRAST && off > contrast * STROKE) ink[y * w + x] = 1
     }
   }
   const bands = findBands(ink, w, h)
@@ -78,22 +88,36 @@ function look(g: Gray): View {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ink[y * w + x]) {
     for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) near[j * w + i] = 1
   }
-  return { w, h, ink, near, bands, amount, cols: null }
+  return { w, h, data, ink, near, strength, bands, amount, cols: null }
 }
 
 /** Staves: runs of at least four long horizontal lines at even distances. */
 function findBands(ink: Uint8Array, w: number, h: number): Band[] {
-  const lines: number[] = []
-  for (let y = 0, from = -1; y <= h; y++) {
-    let n = 0
-    if (y < h) for (let x = 0; x < w; x++) n += ink[y * w + x]!
-    const line = n > w * 0.4
-    if (line && from < 0) from = y
-    if (!line && from >= 0) {
-      if (y - from <= Math.max(4, h / 30)) lines.push((from + y - 1) / 2)
-      from = -1
-    }
+  // A string is drawn as a line, or in a text tab as a row of dashes: then the small gaps count too.
+  const solid = (y: number) => { let n = 0; for (let x = 0; x < w; x++) n += ink[y * w + x]!; return n > w * 0.4 }
+  const dashed = (y: number) => {
+    let n = 0, last = -9
+    for (let x = 0; x < w; x++) if (ink[y * w + x]) { n += x - last <= 4 ? x - last : 1; last = x }
+    return n > w * 0.5
   }
+  const runs = (is: (y: number) => boolean, thick: number) => {
+    const found: number[] = []
+    for (let y = 0, from = -1; y <= h; y++) {
+      const line = y < h && is(y)
+      if (line && from < 0) from = y
+      if (!line && from >= 0) {
+        if (y - from <= thick) found.push((from + y - 1) / 2)
+        from = -1
+      }
+    }
+    return found
+  }
+  const staves = evenly(runs(solid, Math.max(4, h / 30)), h)
+  return bandsOf(staves.length ? staves : evenly(runs(dashed, 3), h), h)
+}
+
+/** Groups of at least four lines at even distances. */
+function evenly(lines: number[], h: number): number[][] {
   const groups: number[][] = []
   for (const y of lines) {
     const g = groups[groups.length - 1]
@@ -102,7 +126,10 @@ function findBands(ink: Uint8Array, w: number, h: number): Band[] {
     if (g && (gap === null ? d < h / 6 : Math.abs(d - gap) <= Math.max(2, gap * 0.35))) g.push(y)
     else groups.push([y])
   }
-  const staves = groups.filter(g => g.length >= MIN_LINES)
+  return groups.filter(g => g.length >= MIN_LINES)
+}
+
+function bandsOf(staves: number[][], h: number): Band[] {
   return staves.map((g, i) => {
     const gap = (g[g.length - 1]! - g[0]!) / (g.length - 1)
     const above = staves[i - 1], below = staves[i + 1]
@@ -166,39 +193,181 @@ function moved(a: View, b: View): number | null {
   }
   // the exact peak may sit just after a near-tie
   for (let s = Math.max(1, at - 2); s <= at + 2; s++) { const v = score(s); if (v > best) { best = v; at = s } }
-  return best > 0.6 && best > score(0) + 0.15 ? at : null
+  return best > 0.6 && best > score(0) + 0.15 && overlays(a, b, at) ? at : null
+}
+
+/** Whether the strokes themselves line up after the shift, not just how much ink there is where. */
+function overlays(a: View, b: View, by: number): boolean {
+  const w = a.w, onLine = rowsOnLines([...a.bands, ...b.bands]), edge = Math.round(w * 0.03)
+  let all = 0, hit = 0
+  for (const r of regions(b.bands, b.h)) for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) for (let x = edge; x + by < w - edge; x++) {
+    const p = y * w + x + by, q = y * w + x
+    if (a.ink[p]) { all++; hit += b.near[q]! }
+    if (b.ink[q]) { all++; hit += a.near[p]! }
+  }
+  return hit > all * 0.75
 }
 
 type Relation = { kind: 'same' } | { kind: 'more' } | { kind: 'moved'; by: number } | { kind: 'changed'; bands: number[]; all: boolean }
 
-function changedCells(a: View, b: View, r: { top: number; bottom: number }): { gone: number; added: number } {
-  const w = a.w, gone = new Uint16Array(CELLS), added = new Uint16Array(CELLS)
-  const onLine = rowsOnLines([...a.bands, ...b.bands])
-  for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) for (let x = 0; x < w; x++) {
-    const i = y * w + x, c = Math.floor(x * CELLS / w)
-    if (a.ink[i] && !b.near[i]) gone[c]!++
-    if (b.ink[i] && !a.near[i]) added[c]!++
-  }
-  const min = Math.max(4, w / 80)
-  return { gone: gone.filter(n => n >= min).length, added: added.filter(n => n >= min).length }
+interface Box { left: number; right: number; top: number; bottom: number; ink: number }
+
+/** The numbers of a staff: ink on or beside a string, cut out string by string. */
+function numbers(v: View, r: { top: number; bottom: number }): Box[] {
+  const band = v.bands.find(b => b.lines[0]! >= r.top && b.lines[0]! < r.bottom)
+  if (!band) return []
+  const onLine = rowsOnLines([band]), half = (band.lines[band.lines.length - 1]! - band.lines[0]!) / (band.lines.length - 1) / 2
+  return band.lines.flatMap(l => {
+    const top = Math.max(0, Math.ceil(l - half)), bottom = Math.min(v.h, Math.floor(l + half) + 1), found: Box[] = []
+    let box: Box | null = null
+    for (let x = 0; x < v.w; x++) {
+      let n = 0
+      for (let y = top; y < bottom; y++) if (!onLine.has(y)) n += v.ink[y * v.w + x]!
+      if (!n) continue
+      if (box && x - box.right <= 2) { box.right = x; box.ink += n } else found.push((box = { left: x, right: x, top, bottom, ink: n }))
+    }
+    return found.filter(b => b.right - b.left >= 2) // thinner is a bar line
+  })
 }
+
+/** How much a box looks alike in both views, 0 to 1, whatever its brightness; a shake of one pixel is allowed. */
+function alike(a: View, b: View, box: Box): number {
+  let best = 0
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    let n = 0, sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0
+    for (let y = Math.max(1, box.top); y < Math.min(a.h - 1, box.bottom); y++) for (let x = Math.max(1, box.left - 1); x < Math.min(a.w - 1, box.right + 2); x++) {
+      const p = a.data[y * a.w + x]!, q = b.data[(y + dy) * a.w + x + dx]!
+      n++; sa += p; sb += q; saa += p * p; sbb += q * q; sab += p * q
+    }
+    const va = n * saa - sa * sa, vb = n * sbb - sb * sb
+    if (va > 0 && vb > 0) best = Math.max(best, Math.abs(n * sab - sa * sb) / Math.sqrt(va * vb))
+  }
+  return best
+}
+
+interface Difference {
+  /** separate places where ink went away or came, playheads left out */
+  gone: number
+  added: number
+  /** share of the old ink that went away */
+  share: number
+}
+
+function difference(a: View, b: View, r: { top: number; bottom: number }, min = Math.max(4, a.w / 80)): Difference {
+  const w = a.w, onLine = rowsOnLines([...a.bands, ...b.bands])
+  const cells = () => ({ px: new Uint16Array(CELLS), rows: new Uint16Array(CELLS) })
+  const gone = cells(), added = cells(), old = cells()
+  let rows = 0
+  for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) {
+    rows++
+    const g = new Uint8Array(CELLS), n = new Uint8Array(CELLS), o = new Uint8Array(CELLS)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x, c = Math.floor(x * CELLS / w)
+      if (a.ink[i]) { old.px[c]!++; o[c] = 1 }
+      if (a.ink[i] && !b.near[i]) { gone.px[c]!++; g[c] = 1 }
+      if (b.ink[i] && !a.near[i]) { added.px[c]!++; n[c] = 1 }
+    }
+    for (let c = 0; c < CELLS; c++) { gone.rows[c]! += g[c]!; added.rows[c]! += n[c]!; old.rows[c]! += o[c]! }
+  }
+  const places = (d: ReturnType<typeof cells>) => {
+    const tall = [...d.rows].map(n => n > rows * TALL)
+    // many tall cells are chords, not a playhead
+    const skip = tall.filter(Boolean).length <= 3 ? tall : tall.map(() => false)
+    const hit = [...d.px].map((n, c) => n >= min && !skip[c])
+    return { hit, skip, groups: hit.filter((v, c) => v && !hit[c - 1]).length }
+  }
+  const g = places(gone), n = places(added)
+  // another number in the same place shares most of its ink with the old one, so numbers are compared as pictures
+  const boxes = numbers(a, r), other = boxes.filter(box => alike(a, b, box) < ALIKE)
+  let otherInk = 0, boxInk = 0
+  for (const box of boxes) boxInk += box.ink
+  for (const box of other) {
+    const c = Math.floor((box.left + box.right) / 2 * CELLS / w)
+    if (g.skip[c]) continue
+    otherInk += box.ink
+    g.hit[c] = true
+  }
+  g.groups = g.hit.filter((v, c) => v && !g.hit[c - 1]).length
+  let lost = 0, all = 0
+  // bar lines stay when the notes change, so they do not count as old ink
+  for (let c = 0; c < CELLS; c++) if (!g.skip[c] && old.rows[c]! <= rows * TALL) { lost += g.hit[c] ? gone.px[c]! : 0; all += old.px[c]! }
+  return { gone: g.groups, added: n.groups, share: Math.max(all ? lost / all : 0, boxInk ? otherInk / boxInk : 0) }
+}
+
+const sameStaves = (a: View, b: View) =>
+  a.bands.length === b.bands.length && a.bands.every((p, i) => Math.abs(p.lines[0]! - b.bands[i]!.lines[0]!) <= 3)
 
 function relate(a: View, b: View): Relation {
-  const none = b.bands.map((_, i) => i)
-  const sameLayout = a.bands.length === b.bands.length && a.bands.every((p, i) => Math.abs(p.lines[0]! - b.bands[i]!.lines[0]!) <= 3)
-  if (!sameLayout) return { kind: 'changed', bands: none, all: true }
-  const cells = regions(b.bands, b.h).map(r => changedCells(a, b, r))
-  const replaced = cells.flatMap((c, i) => (c.gone > NARROW ? [i] : []))
-  if (!replaced.length) {
-    const added = cells.reduce((n, c) => n + c.added, 0)
-    return added > 0 && b.amount > a.amount * 1.01 ? { kind: 'more' } : { kind: 'same' }
-  }
+  if (!sameStaves(a, b)) return { kind: 'changed', bands: b.bands.map((_, i) => i), all: true }
+  const parts = regions(b.bands, b.h).map(r => difference(a, b, r))
+  // a playhead or a highlight touches two places: where it was and where it is
+  const replaced = parts.flatMap((d, i) => (d.gone >= 3 || (d.gone > 0 && d.share > 0.4) ? [i] : []))
+  if (!replaced.length) return parts.some(d => d.added > 0) && b.amount > a.amount * 1.01 ? { kind: 'more' } : { kind: 'same' }
   const by = moved(a, b)
   if (by !== null) return { kind: 'moved', by }
-  return { kind: 'changed', bands: replaced, all: replaced.length === cells.length }
+  return { kind: 'changed', bands: replaced, all: replaced.length === parts.length }
 }
 
-export function createDetector(): { push(t: number, g: Gray): void; finish(): Kept[] } {
+/** Whether two views show the same page: stricter than relate, which forgives a playhead. */
+function twins(a: View, b: View): boolean {
+  return sameStaves(a, b) && regions(b.bands, b.h).every(r => {
+    const d = difference(a, b, r, Math.max(2, a.w / 160))
+    return d.gone <= 1 && d.added <= 1 && d.share < 0.15
+  })
+}
+
+/** How strong the strokes of `page` are in `v`, compared with `page` itself. */
+function strengthIn(page: View, v: View): number {
+  const onLine = rowsOnLines(page.bands)
+  let there = 0, here = 0
+  for (const r of regions(page.bands, page.h)) for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) {
+    for (let i = y * page.w; i < (y + 1) * page.w; i++) if (page.ink[i]) { there += v.strength[i]!; here += page.strength[i]! }
+  }
+  return here ? there / here : 1
+}
+
+/** Whether strokes that were there faintly are getting stronger: the page is still fading in. */
+function rising(a: View, b: View): boolean {
+  let was = 0, is = 0
+  const onLine = rowsOnLines(b.bands)
+  for (const r of regions(b.bands, b.h)) for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) {
+    for (let i = y * b.w; i < (y + 1) * b.w; i++) if (b.ink[i] && a.strength[i]! > b.strength[i]! * 0.25) { was += a.strength[i]!; is += b.strength[i]! }
+  }
+  return is * STEADY > was
+}
+
+/** Whether most of the ink that `b` has over `a` is also in `c`. */
+function inkCarriesOn(a: View, b: View, c: View): boolean {
+  let added = 0, kept = 0
+  for (let i = 0; i < b.ink.length; i++) if (b.ink[i] && !a.near[i]) { added++; kept += c.near[i]! }
+  return added > 0 && kept > added / 2
+}
+
+/** Whether `v` is a mix of the pages before and after it: a moment of a slow fade. */
+function isBlend(before: View, v: View, after: View): boolean {
+  let n = 0, d = 0, dd = 0, m = 0, dm = 0, mm = 0
+  for (const r of regions(after.bands, after.h)) for (let i = r.top * v.w; i < r.bottom * v.w; i++) {
+    const x = before.data[i]! - after.data[i]!, y = v.data[i]! - after.data[i]!
+    n++; d += x; dd += x * x; m += y; mm += y * y; dm += x * y
+  }
+  const vx = dd - d * d / n, vy = mm - m * m / n, xy = dm - d * m / n
+  if (vx < n * 20 || vy <= 0) return false // the neighbours are the same page
+  const part = xy / vx
+  return part > 0.05 && part < 0.95 && xy * xy > 0.9 * vx * vy
+}
+
+/** Whether `b` shows the page of `a` with nothing missing, and something added. */
+export function isFuller(a: Gray, b: Gray): boolean {
+  const from = look(a), to = look(b)
+  return relate(from, to).kind === 'more' && strengthIn(from, to) >= STEADY
+}
+
+export function createDetector(): {
+  push(t: number, g: Gray): void
+  finish(): Kept[]
+  /** after finish: no staff was found and the picture hardly ever held still */
+  restless(): boolean
+} {
   interface Entry { kept: Kept; view: View }
   const entries: Entry[] = []
   /** the last view that counts, and how far it has scrolled from the last kept frame */
@@ -206,6 +375,7 @@ export function createDetector(): { push(t: number, g: Gray): void; finish(): Ke
   let scrolled = 0
   let prev: { t: number; view: View } | null = null
   let more: { t: number; view: View } | null = null
+  let samples = 0, unsettled = 0, staves = false
 
   const keep = (t: number, view: View, how: Kept['how'], shift = 0, rows: Kept['rows'] = null) => {
     entries.push({ kept: { t, how, shift, rows, sameAs: null }, view })
@@ -217,7 +387,7 @@ export function createDetector(): { push(t: number, g: Gray): void; finish(): Ke
     if (!more) return
     stable = more
     const last = entries[entries.length - 1]!
-    if (scrolled === 0) { last.kept.t = more.t; last.view = more.view }
+    if (scrolled === 0) { last.kept.t = more.t; last.kept.grew = true; last.view = more.view }
     more = null
   }
   const flushScroll = () => {
@@ -229,16 +399,22 @@ export function createDetector(): { push(t: number, g: Gray): void; finish(): Ke
       const view = look(g)
       const before = prev
       prev = { t, view }
+      samples++
+      if (view.bands.length) staves = true
       if (!stable) { keep(t, view, 'start'); return }
-      // added ink counts once the next sample agrees; a fade passes through such states too
+      // Added ink counts once the next sample shows it was not the next page fading in.
       if (more) {
-        const r = relate(more.view, view).kind
-        if (r === 'same' || r === 'more') commitMore()
+        const next = relate(more.view, view).kind
+        if (next === 'same' || next === 'more' || !inkCarriesOn(stable.view, more.view, view)) commitMore()
         else more = null
       }
       const r = relate(stable.view, view)
       if (r.kind === 'same') return
-      if (r.kind === 'more') { more = { t, view }; return }
+      if (r.kind === 'more') {
+        // while the old strokes weaken this is a fade, not a page filling in
+        if (strengthIn(stable.view, view) >= STEADY) more = { t, view }
+        return
+      }
       if (r.kind === 'moved') {
         const w = view.w
         if (scrolled > 0 && scrolled + r.by > w * SCROLL_MAX) flushScroll()
@@ -247,10 +423,10 @@ export function createDetector(): { push(t: number, g: Gray): void; finish(): Ke
         if (scrolled >= w * SCROLL_KEEP) keep(t, view, 'scroll', scrolled / w)
         return
       }
-      // a new page counts once two samples agree on it
+      // a new page counts once two samples agree on it and it has stopped getting stronger
       if (!before) return
       const still = relate(before.view, view).kind
-      if (still !== 'same' && still !== 'more') return
+      if ((still !== 'same' && still !== 'more') || rising(before.view, view)) { unsettled++; return }
       flushScroll()
       if (r.all) { keep(t, view, 'page'); return }
       const at = r.bands.map(i => view.bands[i]!)
@@ -260,14 +436,43 @@ export function createDetector(): { push(t: number, g: Gray): void; finish(): Ke
       if (!entries.length) return []
       commitMore()
       flushScroll()
+      for (let i = 1; i < entries.length - 1;) {
+        const now = entries[i]!, next = entries[i + 1]!
+        if (now.kept.how === 'page' && next.kept.how === 'page' && isBlend(entries[i - 1]!.view, now.view, next.view)) entries.splice(i, 1)
+        else i++
+      }
       const withTab = entries.filter(e => e.view.bands.length)
       const list = withTab.length ? withTab : entries
-      list.forEach((e, i) => {
-        if (e.kept.how !== 'page') return
-        const twin = list.slice(0, i).find(p => p.kept.how !== 'scroll' && p.kept.how !== 'line' && relate(p.view, e.view).kind === 'same')
-        if (twin) e.kept.sameAs = twin.kept.sameAs ?? twin.kept.t
-      })
+      markRepeats(list)
       return list.map(e => e.kept)
     },
+    restless: () => !staves && unsettled > samples / 3,
   }
+}
+
+/** Marks pages seen before, and the scrolling that follows such a page while it matches too. */
+function markRepeats(list: { kept: Kept; view: View }[]) {
+  /** runs of a page and the scroll frames after it, with their distance from its start */
+  const runs: { e: (typeof list)[number]; at: number }[][] = []
+  for (const e of list) {
+    if (e.kept.how === 'scroll' && runs.length) {
+      const run = runs[runs.length - 1]!
+      run.push({ e, at: run[run.length - 1]!.at + e.kept.shift })
+    } else runs.push([{ e, at: 0 }])
+  }
+  runs.forEach((run, i) => {
+    const head = run[0]!.e
+    if (head.kept.how !== 'page') return
+    const first = runs.slice(0, i).find(r => r[0]!.e.kept.how !== 'line' && r[0]!.e.kept.sameAs === null && twins(r[0]!.e.view, head.view))
+    if (!first) return
+    head.kept.sameAs = first[0]!.e.kept.t
+    for (const { e, at } of run.slice(1)) {
+      const near = [...first].reverse().find(f => f.at <= at + 0.01)!
+      const w = e.view.w, apart = (at - near.at) * w
+      const by = apart < 4 ? 0 : moved(near.e.view, e.view)
+      const past = at > first[first.length - 1]!.at + 0.03
+      if (past || by === null || (by ? Math.abs(by - apart) > 6 : !twins(near.e.view, e.view) && moved(near.e.view, e.view) === null)) return
+      e.kept.sameAs = near.e.kept.t
+    }
+  })
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { canRecord, record } from '../../../src/plugins/tabFromImage/video/record'
 import { MAX_SECONDS, openVideo, scan, type VideoSource } from '../../../src/plugins/tabFromImage/video/source'
-import { gray, strip } from './synth'
+import { gray, notes, strip } from './synth'
 
 class FakeVideo extends EventTarget {
   static next: Partial<{ duration: number; real: number; width: number; error: boolean; stall: boolean }> = {}
@@ -108,4 +108,13 @@ test('recording: not offered without support; stop ends every track and gives th
   d.discard()
   expect(got).toHaveLength(2)
   vi.unstubAllGlobals()
+})
+
+test('scan looks between samples for the fullest moment of a page that was filling in', async () => {
+  const all = Array.from({ length: 16 }, (_, c): [number, number, number] => [c, (c * 5) % 6, c % 4])
+  const src: VideoSource = { ...fakeSource(), gray: async t => gray([{ px: notes(t < 4 ? all.slice(0, Math.floor(t * 4 + 1e-6) + 1) : [[3, 2, 1], [9, 4, 2], [12, 1, 0]]), x: 20, y: 40 }]) }
+  const kept = await scan(src, { from: 0, to: 8, region: whole, signal: new AbortController().signal, onProgress: () => {} })
+  expect(kept).toHaveLength(2)
+  expect(kept[0]!.t).toBeGreaterThanOrEqual(3.75)
+  expect(kept[0]!.t).toBeLessThan(4)
 })
