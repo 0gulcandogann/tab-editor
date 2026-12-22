@@ -11,6 +11,8 @@
 <p align="center">
   <a href="https://github.com/0gulcandogann/tab-editor/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
+  <a href="#tab-from-a-video">Tab from a video</a>
+  &nbsp;·&nbsp;
   <a href="#keyboard">Keyboard</a>
   &nbsp;·&nbsp;
   <a href="#build-from-source">Build from source</a>
@@ -22,7 +24,9 @@
   <img src="docs/images/screenshot-light.png" alt="tab.editor with a song in Drop D: sections on the left, notation and tab in the middle">
 </p>
 
-You type fret numbers, move with the arrow keys, and the standard notation above the tab follows along. There is no playback: tab.editor is for writing and editing tab, the way a text editor is for writing text.
+You type fret numbers, move with the arrow keys, and the standard notation above the tab follows along. Found a riff in a video with the tab on screen? The desktop app can [read it from the video](#tab-from-a-video) into a tab you can edit.
+
+There is no playback: tab.editor is for writing and editing tab, the way a text editor is for writing text.
 
 It runs on Windows, macOS and Linux, and in the browser.
 
@@ -37,11 +41,12 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
 - **Light and dark themes.**
-- **Tab from image or video** (desktop app). Paste a screenshot, drop a video or record your screen, and the tab written in it is read into a new section that you can edit. It uses Claude or ChatGPT, either through your own subscription or with an API key ([setup](#tab-from-image-or-video)).
+- **Tab from a video or a screenshot** (desktop app). Record your screen, drop a video or paste a screenshot, and the tab written in it becomes a new section that you can edit. See [how it works](#tab-from-a-video).
+- **Room for the tab.** Resize the side panels, or hide them with one click.
 - **Plugins.** A small JavaScript API for commands, panels, file importers and exporters. The plain-text tab export is itself a plugin.
 
 <p align="center">
-  <img src="docs/images/screenshot-dark.png" alt="The same song in the dark theme">
+  <img src="docs/images/screenshot-dark.png" alt="The same song in the dark theme, with both side panels hidden">
 </p>
 
 ## Download
@@ -58,16 +63,48 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 - **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
 - **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
 
-## Tab from image or video
+## Tab from a video
 
-The **Tab from image or video** panel on the right reads tab from a screenshot. Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four frames of the same riff. Press **Read tab**, and the result is added as a new section after the one you are in. `Ctrl`+`Z` removes it again.
+For videos that show the tab on screen, such as many guitar Shorts. Open the **Tab from image or video** panel on the right; the first time, [connect it](#connecting-claude-or-chatgpt) to Claude or ChatGPT.
 
-For a **video**, drop the file on the panel, or press **Record screen**, let the video play in your browser, and press **Stop**. The picture zooms to the tab by itself; drag the edges of the frame if something is cut off, or go back to the **Whole picture** and draw a box. Press **Continue**, switch off the pictures you do not need, and press **Read tab**. Up to 10 minutes and 40 pictures. Things to know:
+**1. Record it, or drop a file.** Press **Record screen**, pick the browser window, play the video from the start, and press **Stop** when it ends. If you have the video as a file, drop it on the panel instead.
 
+**2. Check the frame.** The picture zooms to the tab by itself. Drag the edges if something is cut off: bends above the strings and rhythm signs below them should be inside. If the wrong place was found, press **Whole picture** and draw a box. Then press **Continue**.
+
+<p align="center">
+  <img src="docs/images/video-focus.png" width="720" alt="The video dialog, zoomed to the tab, with a red frame around it">
+</p>
+
+**3. See what was found.** A tab that scrolls is joined into long pictures. The times tell you which part of the video they hold, so check that they reach the end. Switch off what you do not need and press **Read tab**.
+
+<p align="center">
+  <img src="docs/images/video-found.png" width="720" alt="Two long pictures of the tab, holding it from 0:00 to 0:20">
+</p>
+
+**4. Edit.** After a minute or two the result is a new section after the one you are in. You can keep working on the song meanwhile. `Ctrl`+`Z` takes it out again. The panel names the bars it was not sure about; check those, and the rhythm, first.
+
+<p align="center">
+  <img src="docs/images/video-result.png" alt="The bars read from the video, as a new section in the song">
+</p>
+
+Good to know:
+
+- It works with tab that scrolls sideways, changes page by page, fills in as it is played, or has several lines. Tab that scrolls upwards without stopping can come out with missing or doubled lines.
 - The tab has to be written on screen. Sound and the player's hands are not used.
 - A page that comes back later is read once. Its later pictures start switched off.
 - A picture that cannot be read leaves one empty bar, and the panel says which moment it was. **Read … again** retries only that one.
-- The video stays on your computer. Only the chosen pictures are sent.
+- Up to 10 minutes of video and 40 pictures at a time.
+- Screen recording has only been tried on Windows so far.
+
+## Tab from a screenshot
+
+Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open **Tab from image or video** panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four pictures of the same riff. Press **Read tab**.
+
+Screenshots rarely show the whole rhythm, so check the note lengths after reading.
+
+## Connecting Claude or ChatGPT
+
+Reading tab from pictures needs an AI account of your own. Everything else in tab.editor works without one.
 
 Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
 
@@ -77,13 +114,11 @@ Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
 | ChatGPT, subscription | [Codex CLI](https://developers.openai.com/codex) installed. Run `codex` once and sign in with your ChatGPT account. |
 | Claude or ChatGPT, API key | A key from the Claude Console or the OpenAI platform, pasted into AI settings. |
 
-How it handles your account and your images:
+How it handles your account and your pictures:
 
-- tab.editor never sees your Claude or ChatGPT sign-in. With a subscription it runs the tool you installed and signed in to yourself. That tool can only read the screenshots, from a temporary folder that is deleted afterwards.
+- tab.editor never sees your Claude or ChatGPT sign-in. With a subscription it runs the tool you installed and signed in to yourself. That tool can only read the pictures, from a temporary folder that is deleted afterwards.
 - API keys are kept in your system's credential store (Windows Credential Manager, macOS Keychain, Secret Service on Linux), not in the app.
-- Screenshots are sent only to the provider you choose, and only when you press **Read tab**.
-
-Screenshots rarely show the rhythm, so check the note lengths after reading.
+- A video or a recording stays on your computer. Only the pictures of the tab are sent, only to the provider you choose, and only when you press **Read tab**.
 
 ## Keyboard
 
@@ -163,7 +198,7 @@ The editor is written from scratch in TypeScript, with no notation or rendering 
 | `src/notation` | Pitch spelling, accidentals, beaming and stems |
 | `src/render` | Bar layout and SVG drawing of tab and notation, export |
 | `src/ui` | The app shell, sidebar, menus, command palette, window frame |
-| `src/plugins` | The plugin API and the built-in plain-text tab plugin |
+| `src/plugins` | The plugin API and the built-in plugins: plain-text tab, tab from image or video |
 | `src/io` | Files, autosave and the desktop file dialogs |
 | `src-tauri` | The desktop shell (Rust) |
 
