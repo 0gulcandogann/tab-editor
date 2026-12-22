@@ -14,7 +14,7 @@ const frameOf = (fret: number, shape: Shape = 'ok') => ({ hasTab: true, readable
 let current: { destroy(): void } | null = null
 afterEach(() => { current?.destroy(); current = null })
 
-async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => Promise<unknown> | undefined; open?: VideoDeps['open']; scan?: VideoDeps['scan']; canRecord?: boolean } = {}) {
+async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => Promise<unknown> | undefined; open?: VideoDeps['open']; scan?: VideoDeps['scan']; locate?: VideoDeps['locate']; canRecord?: boolean } = {}) {
   document.body.innerHTML = ''; localStorage.clear()
   const calls: AiRequest[] = [], aborted: boolean[] = []
   let closed = 0
@@ -31,6 +31,7 @@ async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => 
     open: o.open ?? (async () => ({ duration: 60, width: 640, height: 360, close: () => { closed++ }, thumbnail: async () => 'data:,', gray: async () => { throw new Error('unused') },
       png: async frame => ({ mime: 'image/png', data: Uint8Array.of(frame.t % 24) }) })),
     scan: o.scan ?? (async () => o.kept ?? [k(0), k(4), k(8)]),
+    locate: o.locate ?? (async () => null),
     canRecord: () => o.canRecord ?? true,
     record: async r => { rec.give = r.onStop; return rec },
   }
@@ -254,4 +255,95 @@ test('long pictures say which part of the video they hold', async () => {
   await s.toFrames()
   expect(s.dlg()!.textContent).toContain('joined into 3 long pictures. Together they hold the tab from 0:00 to 0:30.')
   expect(s.dlg()!.textContent).toContain('3 long pictures, 2 requests')
+})
+
+const spot = { x: 0.4, y: 0.2, w: 0.2, h: 0.1 }
+const fire = (el: Element, type: string, x: number, y: number) => el.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }), { pointerId: 1 }))
+/** jsdom has no layout: the stage is 1000 x 500 */
+const stageOf = () => { const st = document.querySelector<HTMLElement>('.tfv-stage')!; st.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500, right: 1000, bottom: 500, x: 0, y: 0, toJSON: () => '' }); return st }
+
+test('a video opens focused on the tab, and only that part is scanned', async () => {
+  const scans: Parameters<VideoDeps['scan']>[1][] = []
+  const s = await setup({ locate: async () => spot, scan: async (_v, o) => { scans.push(o); return [k(0)] } })
+  await s.drop('video/mp4')
+  expect(s.dlg()!.querySelector('.tfv-stage')!.classList.contains('focused')).toBe(true)
+  expect(s.btn('whole')).not.toBeNull(); expect(s.btn('focus')).toBeNull()
+  await s.click('scan')
+  expect(scans[0]!.region).toEqual(spot)
+  expect(scans[0]!.exact).toBe(true)
+})
+
+test('when the tab is not found the whole picture stays and a box is asked for', async () => {
+  const scans: Parameters<VideoDeps['scan']>[1][] = []
+  const s = await setup({ scan: async (_v, o) => { scans.push(o); return [k(0)] } })
+  await s.drop('video/mp4')
+  expect(s.dlg()!.textContent).toContain('Drag a box around it')
+  expect(s.btn('focus')).not.toBeNull()
+  await s.click('scan')
+  expect(scans[0]!.region).toEqual({ x: 0, y: 0, w: 1, h: 1 })
+  expect(scans[0]!.exact).toBe(false)
+})
+
+test('Whole picture goes back, Focus on tab looks again', async () => {
+  let calls = 0
+  const s = await setup({ locate: async () => { calls++; return spot } })
+  await s.drop('video/mp4')
+  await s.click('whole')
+  expect(s.dlg()!.querySelector('.tfv-stage')!.classList.contains('focused')).toBe(false)
+  await s.click('focus')
+  expect(calls).toBe(2)
+  expect(s.dlg()!.querySelector('.tfv-stage')!.classList.contains('focused')).toBe(true)
+})
+
+test('a drawn box focuses on the tab inside it, or on the box itself', async () => {
+  const asked: object[] = []
+  let answer: typeof spot | null = null
+  const s = await setup({ locate: async (_v, o) => { asked.push(o.region); return asked.length === 1 ? null : answer } })
+  await s.drop('video/mp4')
+  const st = stageOf()
+  fire(st, 'pointerdown', 300, 100); fire(st, 'pointermove', 700, 300); fire(st, 'pointerup', 700, 300); await settle()
+  const box = asked[1] as typeof spot
+  expect(box.x).toBeCloseTo(0.3); expect(box.w).toBeCloseTo(0.4); expect(box.y).toBeCloseTo(0.2); expect(box.h).toBeCloseTo(0.4)
+  expect(s.dlg()!.querySelector('.tfv-stage')!.classList.contains('focused')).toBe(true)
+})
+
+test('the frame is corrected with the mouse and the keys, and used as it is', async () => {
+  const scans: Parameters<VideoDeps['scan']>[1][] = []
+  const s = await setup({ locate: async () => spot, scan: async (_v, o) => { scans.push(o); return [k(0)] } })
+  await s.drop('video/mp4')
+  const st = stageOf()
+  // the view is x 0.384-0.616: the frame's right edge is at (0.6 - 0.384) / 0.232 of the stage
+  const edge = 1000 * 0.216 / 0.232
+  fire(st, 'pointerdown', edge, 250); fire(st, 'pointermove', edge + 50, 250); fire(st, 'pointerup', edge + 50, 250); await settle()
+  document.querySelector('.tfv-mark')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); await settle()
+  await s.click('scan')
+  const r = scans[0]!.region
+  expect(r.x).toBeCloseTo(0.4); expect(r.w).toBeCloseTo(0.2 + 0.05 * 0.232)
+  expect(r.y).toBeGreaterThan(0.2); expect(r.h).toBeCloseTo(0.1)
+})
+
+test('closing, or drawing, during the search wins over the search', async () => {
+  let give: (r: typeof spot | null) => void = () => {}
+  const signals: AbortSignal[] = []
+  const s = await setup({ locate: (_v, o) => { signals.push(o.signal); return new Promise(r => { give = r }) } })
+  await s.drop('video/mp4')
+  expect(s.dlg()!.textContent).toContain('Looking for the tab')
+  const first = give, st = stageOf()
+  fire(st, 'pointerdown', 100, 100); fire(st, 'pointermove', 500, 300)
+  expect(signals[0]!.aborted).toBe(true)
+  first(spot); await settle()
+  expect(st.classList.contains('focused')).toBe(false)
+  fire(st, 'pointerup', 500, 300); await settle()
+  await s.click('close')
+  expect(signals.at(-1)!.aborted).toBe(true)
+  give(spot); await settle()
+  expect(s.dlg()).toBeNull()
+})
+
+test('a failing search leaves the dialog usable', async () => {
+  const s = await setup({ locate: async () => { throw new Error('The video stopped responding at 0:05.') } })
+  await s.drop('video/mp4')
+  expect(s.dlg()!.textContent).toContain('Drag a box around it')
+  await s.click('scan')
+  expect(s.btn('read')).not.toBeNull()
 })

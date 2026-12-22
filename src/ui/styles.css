@@ -217,9 +217,14 @@ svg.tab { cursor: text; }
 .tfv-head { display: flex; align-items: center; gap: 12px; }
 .tfv-head h3 { flex: 1; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px var(--mono); }
 .tfv-hint { color: var(--ink-60); margin: 8px 0; }
-.tfv-stage { position: relative; margin: 0 auto 10px; border: 1px solid var(--ink-15); cursor: crosshair; touch-action: none; user-select: none; background: var(--panel); }
+.tfv-stage { position: relative; overflow: hidden; margin: 0 auto 10px; border: 1px solid var(--ink-15); cursor: crosshair; touch-action: none; user-select: none; background: var(--panel); }
 .tfv-stage img { display: block; width: 100%; height: 100%; pointer-events: none; }
-.tfv-mark { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #fff8; pointer-events: none; }
+.tfv-mark { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #fff8; pointer-events: none; outline-offset: 2px; }
+.tfv-stage.focused { cursor: default; }
+.tfv-stage.focused .tfv-mark { box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.5); }
+.tfv-stage.focused .tfv-mark::before, .tfv-stage.focused .tfv-mark::after { content: ''; position: absolute; width: 9px; height: 9px; background: var(--accent); }
+.tfv-stage.focused .tfv-mark::before { left: -5px; top: -5px; }
+.tfv-stage.focused .tfv-mark::after { right: -5px; bottom: -5px; }
 .tfv-range { display: grid; grid-template-columns: 40px 1fr 48px; gap: 8px; align-items: center; margin: 4px 0; }
 .tfv-range input { accent-color: var(--accent); }
 .tfv-range output { font: 12px var(--mono); }

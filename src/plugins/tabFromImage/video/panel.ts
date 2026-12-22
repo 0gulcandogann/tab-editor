@@ -10,17 +10,19 @@ import type { FrameAnswer } from './frames'
 import { joinFrames, pickFrames, type Joined } from './join'
 import { batches, createReader, type Reader } from './reader'
 import { canRecord, record, type Recording } from './record'
-import { clock, openVideo, scan, type Region, type VideoSource } from './source'
+import { around, dragged, sidesAt, type Sides } from './frame'
+import { clock, findTab, openVideo, scan, type Region, type VideoSource } from './source'
 
 export const MAX_FRAMES = 40
 
 export interface VideoDeps {
   open(blob: Blob): Promise<VideoSource>
   scan: typeof scan
+  locate: typeof findTab
   canRecord(): boolean
   record: typeof record
 }
-export const realVideo: VideoDeps = { open: b => openVideo(b), scan, canRecord, record }
+export const realVideo: VideoDeps = { open: b => openVideo(b), scan, locate: findTab, canRecord, record }
 
 export interface VideoPanel {
   /** opens a dropped or chosen file */
@@ -117,11 +119,13 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       if (ctl.signal.aborted) { got.close(); return }
       src = got
       region = WHOLE
+      view = WHOLE
       from = 0
       to = got.duration
       state = 'dialog'
       render()
       setup()
+      void focus()
     } catch (e) {
       if (ctl.signal.aborted) return
       state = 'idle'
@@ -151,61 +155,133 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     return dlg
   }
 
+  /** the part of the picture on the stage: all of it, or the surroundings of the frame */
+  let view = WHOLE
+  let looking = false, missed = false
+  /** brings the dialog's picture, frame, hint and buttons up to date */
+  let show = () => {}
+
   const setup = (text = '') => {
     const video = src!
     const el = dialog(`
-      <p class="tfv-hint">Drag a box around the tab. Leave out the player and the title if you can.</p>
-      <div class="tfv-stage" style="aspect-ratio:${video.width}/${video.height};max-width:min(100%, ${(56 * video.width / video.height).toFixed(1)}vh)"><img alt="" draggable="false"><div class="tfv-mark" hidden></div></div>
+      <p class="tfv-hint" data-role="hint" role="status"></p>
+      <div class="tfv-stage"><img alt="" draggable="false"><div class="tfv-mark" tabindex="0" role="group" aria-label="Frame around the tab. Arrow keys move it, Shift with arrow keys changes its size." hidden></div></div>
       <label class="tfv-range">From <input type="range" data-range="from" min="0" max="${video.duration}" step="0.1" value="${from}"><output></output></label>
       <label class="tfv-range">To <input type="range" data-range="to" min="0" max="${video.duration}" step="0.1" value="${to}"><output></output></label>
       ${text ? `<p class="tfi-problem" role="alert">${esc(text)}</p>` : ''}
-      <div class="tfi-row"><button class="btn" data-v="scan">Find tab</button><button class="chip" data-v="whole">Whole picture</button></div>`)
+      <div class="tfi-row"><button class="btn" data-v="scan"></button><span data-role="zoom"></span></div>`)
     const stage = el.querySelector<HTMLElement>('.tfv-stage')!, img = stage.querySelector('img')!, mark = stage.querySelector<HTMLElement>('.tfv-mark')!
+    const part = <T extends string>(role: T) => el.querySelector<HTMLElement>(`[data-role="${role}"]`)!
+    let at = from, wanted = 0
+    const picture = () => {
+      const mine = ++wanted
+      video.thumbnail(at, view).then(u => { if (mine === wanted) img.src = u }, () => {})
+    }
     const showMark = () => {
       mark.hidden = region === WHOLE
-      Object.assign(mark.style, { left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.w * 100}%`, height: `${region.h * 100}%` })
+      const pct = (v: number) => `${v * 100}%`
+      Object.assign(mark.style, { left: pct((region.x - view.x) / view.w), top: pct((region.y - view.y) / view.h), width: pct(region.w / view.w), height: pct(region.h / view.h) })
     }
-    let wanted = -1
-    const picture = (t: number) => {
-      wanted = t
-      video.thumbnail(t, WHOLE).then(u => { if (wanted === t) img.src = u }, () => {})
+    show = () => {
+      const focused = view !== WHOLE, shape = (view.w * video.width) / (view.h * video.height)
+      stage.classList.toggle('focused', focused)
+      stage.style.aspectRatio = String(shape)
+      stage.style.maxWidth = `min(100%, ${(56 * shape).toFixed(1)}vh)`
+      part('hint').textContent = looking ? 'Looking for the tab… You can also drag a box around it.'
+        : focused ? 'Focused on the tab. Only what is inside the frame is read: drag its edges if something is cut off.'
+        : missed ? 'The tab was not found by itself. Drag a box around it.'
+        : 'Drag a box around the tab, or press Focus on tab.'
+      const [action, label] = focused ? ['whole', 'Whole picture'] : ['focus', 'Focus on tab']
+      part('zoom').innerHTML = looking ? '' : `<button class="chip" data-v="${action}">${label}</button>`
+      el.querySelector('[data-v="scan"]')!.textContent = focused ? 'Continue' : 'Find tab'
+      showMark()
+      picture()
     }
     const [a, b] = [...el.querySelectorAll<HTMLInputElement>('[data-range]')] as [HTMLInputElement, HTMLInputElement]
     const times = () => { [a, b].forEach((x, i) => { x.parentElement!.querySelector('output')!.textContent = clock(i ? to : from) }) }
-    a.addEventListener('input', () => { from = Math.min(+a.value, Math.max(0, to - 1)); a.value = String(from); times(); picture(from) })
-    b.addEventListener('input', () => { to = Math.max(+b.value, Math.min(video.duration, from + 1)); b.value = String(to); times(); picture(to) })
-    let start: { x: number; y: number } | null = null
+    a.addEventListener('input', () => { from = Math.min(+a.value, Math.max(0, to - 1)); a.value = String(from); times(); at = from; picture() })
+    b.addEventListener('input', () => { to = Math.max(+b.value, Math.min(video.duration, from + 1)); b.value = String(to); times(); at = to; picture() })
+
+    /** what the pointer holds: a new box from `x`,`y`, or sides of the frame as it was */
+    let hold: { x: number; y: number; sides: Sides | null; was: Region } | null = null
     const point = (e: PointerEvent) => {
       const r = stage.getBoundingClientRect()
-      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }
+      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)), r }
     }
-    stage.addEventListener('pointerdown', e => { start = point(e); stage.setPointerCapture?.(e.pointerId) })
+    const sides = (e: PointerEvent) => {
+      const { r } = point(e), left = (region.x - view.x) / view.w * r.width, top = (region.y - view.y) / view.h * r.height
+      return sidesAt({ x: e.clientX - r.left, y: e.clientY - r.top }, { left, top, right: left + region.w / view.w * r.width, bottom: top + region.h / view.h * r.height }, 10)
+    }
+    stage.addEventListener('pointerdown', e => {
+      const p = point(e), s = view === WHOLE ? null : sides(e)
+      if (view !== WHOLE && !s) return
+      if (looking) { work?.abort(); looking = false }
+      hold = { x: p.x, y: p.y, sides: s, was: region }
+      stage.setPointerCapture?.(e.pointerId)
+    })
     stage.addEventListener('pointermove', e => {
-      if (!start) return
+      if (!hold) {
+        const s = view === WHOLE ? null : sides(e)
+        stage.style.cursor = !s ? '' : s.l && s.r ? 'move' : s.l || s.r ? (s.t || s.b ? (s.l === s.t ? 'nwse-resize' : 'nesw-resize') : 'ew-resize') : 'ns-resize'
+        return
+      }
       const p = point(e)
-      region = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }
+      region = hold.sides ? dragged(hold.was, hold.sides, (p.x - hold.x) * view.w, (p.y - hold.y) * view.h)
+        : { x: Math.min(hold.x, p.x), y: Math.min(hold.y, p.y), w: Math.abs(p.x - hold.x), h: Math.abs(p.y - hold.y) }
       showMark()
     })
     const drop = () => {
-      if (!start) return
-      start = null
-      if (region.w < 0.05 || region.h < 0.05) region = WHOLE // a click, not a box
-      showMark()
+      if (!hold) return
+      const drawn = !hold.sides
+      hold = null
+      if (!drawn) { view = around(region); show(); return }
+      if (region === WHOLE || region.w < 0.03 || region.h < 0.03) { region = WHOLE; show(); return } // a click, not a box
+      void focus(region)
     }
     stage.addEventListener('pointerup', drop)
     stage.addEventListener('pointercancel', drop)
-    showMark()
+    mark.addEventListener('keydown', e => {
+      const dx = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0, dy = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0
+      if (view === WHOLE || (!dx && !dy)) return
+      e.preventDefault()
+      const size = e.shiftKey
+      region = dragged(region, { l: !size, t: !size, r: !size || dx !== 0, b: !size || dy !== 0 }, dx * view.w * 0.01, dy * view.h * 0.02)
+      view = around(region)
+      show()
+    })
     times()
-    picture(from)
+    show()
+  }
+
+  /** Looks for the tab in the whole picture, or in a drawn box, and zooms to it. */
+  const focus = async (box: Region | null = null) => {
+    work?.abort()
+    const ctl = work = new AbortController()
+    looking = true
+    missed = false
+    if (!box) { region = WHOLE; view = WHOLE }
+    show()
+    let spot: Region | null = null
+    // a video that fails here fails again, with its message, once Find tab is pressed
+    try { spot = await deps.locate(src!, { from, to, region: box ?? WHOLE, signal: ctl.signal }) } catch { /* not found */ }
+    if (ctl.signal.aborted || work !== ctl) return
+    work = null
+    looking = false
+    spot ??= box
+    if (spot) { region = spot; view = around(spot) } else missed = true
+    show()
   }
 
   const find = async () => {
     const video = src!
+    work?.abort()
+    looking = false
+    const exact = view !== WHOLE
     const ctl = work = new AbortController()
     const el = dialog('<p>Looking for the tab… <span data-role="pct">0%</span></p><progress max="1" value="0"></progress>')
     let hint = ''
     try {
-      const found = await deps.scan(video, { from, to, region, signal: ctl.signal, onHint: h => { hint = h }, onRegion: r => { if (!ctl.signal.aborted) region = r }, onProgress: f => {
+      const found = await deps.scan(video, { from, to, region, exact, signal: ctl.signal, onHint: h => { hint = h }, onRegion: r => { if (!ctl.signal.aborted) { region = r; view = around(r) } }, onProgress: f => {
         el.querySelector<HTMLProgressElement>('progress')!.value = f
         el.querySelector('[data-role="pct"]')!.textContent = `${Math.round(f * 100)}%`
       } })
@@ -393,7 +469,8 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       case 'record': void startRecording(); break
       case 'stop': recording?.rec.stop(); break
       case 'discard': case 'clear': case 'close': reset(); render(); break
-      case 'whole': region = WHOLE; setup(); break
+      case 'whole': region = WHOLE; view = WHOLE; missed = false; show(); break
+      case 'focus': void focus(); break
       case 'scan': void find(); break
       case 'back': setup(); break
       case 'read': {

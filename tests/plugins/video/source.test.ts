@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { canRecord, record } from '../../../src/plugins/tabFromImage/video/record'
-import { MAX_SECONDS, openVideo, scan, type VideoSource } from '../../../src/plugins/tabFromImage/video/source'
+import { findTab, MAX_SECONDS, openVideo, scan, type VideoSource } from '../../../src/plugins/tabFromImage/video/source'
 import { gray, notes, strip } from './synth'
 
 class FakeVideo extends EventTarget {
@@ -159,4 +159,19 @@ test('a stretch where no tab was seen is said, not skipped in silence', async ()
   const src: VideoSource = { ...fakeSource(), gray: async t => gray(t < 6 ? [] : [{ px: strip(t < 12 ? 1 : 2), x: 20, y: 40 }]) }
   await scan(src, { from: 0, to: 18, region: whole, signal: new AbortController().signal, onProgress: () => {}, onHint: h => hints.push(h) })
   expect(hints.join(' ')).toContain('No tab was seen at 0:00–0:06')
+})
+
+test('findTab gives the place of the tab, null without one, and stops on abort', async () => {
+  const src = screen(() => strip(5, 320)), o = { from: 0, to: 10, region: whole, signal: new AbortController().signal }
+  const r = (await findTab(src, o))!
+  expect(r.x).toBeCloseTo(200 / 640, 1); expect(r.w).toBeCloseTo(0.5, 1)
+  expect(await findTab({ ...fakeSource(), gray: async () => gray([]) }, o)).toBeNull()
+  const ctl = new AbortController(); ctl.abort()
+  await expect(findTab(src, { ...o, signal: ctl.signal })).rejects.toThrow('Cancelled.')
+})
+
+test('with an exact region the scan does not look for the tab itself', async () => {
+  const src = fakeSource(), regions: object[] = []
+  await scan(src, { from: 0, to: 6, region: { x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, exact: true, signal: new AbortController().signal, onProgress: () => {}, onRegion: r => regions.push(r) })
+  expect(src.looks).toEqual([]); expect(regions).toEqual([])
 })

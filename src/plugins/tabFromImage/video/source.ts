@@ -147,26 +147,31 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
 /** The part of a region between two rows. */
 const narrow = (r: Region, rows: Kept['rows']): Region => (rows ? { ...r, y: r.y + rows.top * r.h, h: (rows.bottom - rows.top) * r.h } : r)
 
+/** Where in the region the tab is, looked up at full size: in a recording of a whole window it is small. Null when not found. */
+export async function findTab(src: VideoSource, o: { from: number; to: number; region: Region; signal: AbortSignal }): Promise<Region | null> {
+  const looks: Gray[] = []
+  for (let i = 0; i < LOOKS; i++) {
+    if (o.signal.aborted) throw new Error('Cancelled.')
+    looks.push(await src.gray(o.from + (o.to - o.from) * (i + 0.5) / LOOKS, o.region, LOOK_WIDTH))
+  }
+  if (o.signal.aborted) throw new Error('Cancelled.')
+  const spot = locateTab(looks), r = o.region
+  return spot && { x: r.x + spot.x * r.w, y: r.y + spot.y * r.h, w: spot.w * r.w, h: spot.h * r.h }
+}
+
 /** Samples the video twice a second and returns the frames where the tab changes; a scroll comes as strips. */
 export async function scan(src: VideoSource, o: {
   from: number; to: number; region: Region; signal: AbortSignal; onProgress(fraction: number): void
+  /** use the region as it is; otherwise the tab is looked for inside it first */
+  exact?: boolean
   /** a hint for the user about the result */
   onHint?(text: string): void
   /** the tab covers only this part of the region; the frames are from there */
   onRegion?(region: Region): void
 }): Promise<Kept[]> {
   let region = o.region
-  // Find the tab at full size first: in a recording of a whole window it is small.
-  const looks: Gray[] = []
-  for (let i = 0; i < LOOKS; i++) {
-    if (o.signal.aborted) throw new Error('Cancelled.')
-    looks.push(await src.gray(o.from + (o.to - o.from) * (i + 0.5) / LOOKS, region, LOOK_WIDTH))
-  }
-  const spot = locateTab(looks)
-  if (spot && spot.w * spot.h < 0.9) {
-    region = { x: region.x + spot.x * region.w, y: region.y + spot.y * region.h, w: spot.w * region.w, h: spot.h * region.h }
-    o.onRegion?.(region)
-  }
+  const spot = o.exact ? null : await findTab(src, o)
+  if (spot) { region = spot; o.onRegion?.(region) }
   const watch = async (step: number) => {
     const detector = createDetector()
     const steps = Math.max(0, Math.floor((o.to - o.from) / step + 1e-6))

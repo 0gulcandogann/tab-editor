@@ -62,7 +62,7 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 
 The **Tab from image or video** panel on the right reads tab from a screenshot. Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four frames of the same riff. Press **Read tab**, and the result is added as a new section after the one you are in. `Ctrl`+`Z` removes it again.
 
-For a **video**, drop the file on the panel, or press **Record screen**, let the video play in your browser, and press **Stop**. Drag a box around the tab, press **Find tab**, switch off the pictures you do not need, and press **Read tab**. Up to 10 minutes and 40 pictures. Things to know:
+For a **video**, drop the file on the panel, or press **Record screen**, let the video play in your browser, and press **Stop**. The picture zooms to the tab by itself; drag the edges of the frame if something is cut off, or go back to the **Whole picture** and draw a box. Press **Continue**, switch off the pictures you do not need, and press **Read tab**. Up to 10 minutes and 40 pictures. Things to know:
 
 - The tab has to be written on screen. Sound and the player's hands are not used.
 - A page that comes back later is read once. Its later pictures start switched off.
