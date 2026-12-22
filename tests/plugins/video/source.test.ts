@@ -1,0 +1,111 @@
+// @vitest-environment jsdom
+import { canRecord, record } from '../../../src/plugins/tabFromImage/video/record'
+import { MAX_SECONDS, openVideo, scan, type VideoSource } from '../../../src/plugins/tabFromImage/video/source'
+import { gray, strip } from './synth'
+
+class FakeVideo extends EventTarget {
+  static next: Partial<{ duration: number; real: number; width: number; error: boolean; stall: boolean }> = {}
+  o = FakeVideo.next
+  duration = this.o.duration ?? 5
+  videoWidth = this.o.width ?? 640
+  videoHeight = this.videoWidth ? 360 : 0
+  muted = false; preload = ''; playsInline = false; readyState = 4
+  private at = 0
+  loads = 0
+  private _src = ''
+  get src() { return this._src }
+  set src(v: string) { this._src = v; if (v) queueMicrotask(() => this.dispatchEvent(new Event(this.o.error ? 'error' : 'loadeddata'))) }
+  get currentTime() { return this.at }
+  set currentTime(t: number) {
+    if (this.o.stall) return
+    if (!Number.isFinite(this.duration) && t > 1e6) { this.duration = this.o.real ?? 7; this.at = this.duration; queueMicrotask(() => { this.dispatchEvent(new Event('durationchange')); this.dispatchEvent(new Event('seeked')) }); return }
+    this.at = t
+    queueMicrotask(() => this.dispatchEvent(new Event('seeked')))
+  }
+  removeAttribute() { this._src = '' }
+  load() { this.loads++ }
+  pause() {}
+}
+let made: FakeVideo[] = []
+const revoked: string[] = []
+beforeEach(() => {
+  made = []; revoked.length = 0; FakeVideo.next = {}
+  URL.createObjectURL = () => 'blob:x'
+  URL.revokeObjectURL = u => { revoked.push(u) }
+})
+const opts = { element: () => { const v = new FakeVideo(); made.push(v); return v as unknown as HTMLVideoElement }, timeout: 40 }
+const blob = new Blob(['x'], { type: 'video/mp4' })
+
+test('an unplayable file, one without a picture, and a stalled seek reject with a message', async () => {
+  FakeVideo.next = { error: true }
+  await expect(openVideo(blob, opts)).rejects.toThrow('This video cannot be played here. Try an MP4 (H.264) or WebM file.')
+  expect(revoked).toEqual(['blob:x'])
+  FakeVideo.next = { width: 0 }
+  await expect(openVideo(blob, opts)).rejects.toThrow('This video cannot be played here.')
+  FakeVideo.next = { stall: true }
+  const v = await openVideo(blob, opts)
+  await expect(v.gray(2, { x: 0, y: 0, w: 1, h: 1 })).rejects.toThrow('stopped responding at 0:02')
+})
+
+test('a recording whose duration is Infinity gets its real duration', async () => {
+  FakeVideo.next = { duration: Infinity, real: 12 }
+  expect((await openVideo(blob, opts)).duration).toBe(12)
+})
+
+test('a video over 10 minutes is refused', async () => {
+  FakeVideo.next = { duration: MAX_SECONDS + 1 }
+  await expect(openVideo(blob, opts)).rejects.toThrow('longer than 10 minutes')
+})
+
+test('close frees the object URL and the element', async () => {
+  const v = await openVideo(blob, opts)
+  v.close(); v.close()
+  expect(revoked).toEqual(['blob:x'])
+  expect(made[0]!.src).toBe('')
+})
+
+const whole = { x: 0, y: 0, w: 1, h: 1 }
+function fakeSource(): VideoSource & { times: number[] } {
+  const times: number[] = []
+  return { times, duration: 20, width: 640, height: 360, close: () => {}, png: async () => ({ mime: 'image/png', data: new Uint8Array() }), thumbnail: async () => '',
+    gray: async t => { times.push(t); return gray([{ px: strip(t < 5 ? 1 : 2), x: 20, y: 40 }]) } }
+}
+test('scan samples twice a second inside the range and reports progress', async () => {
+  const src = fakeSource(), seen: number[] = []
+  const kept = await scan(src, { from: 3, to: 8, region: whole, signal: new AbortController().signal, onProgress: f => seen.push(f) })
+  expect(src.times).toEqual([3, 3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8])
+  expect(kept.map(k => k.how)).toEqual(['start', 'page'])
+  expect(seen.at(-1)).toBe(1)
+})
+
+test('scan stops at once on abort', async () => {
+  const src = fakeSource(), ctl = new AbortController()
+  await expect(scan(src, { from: 0, to: 20, region: whole, signal: ctl.signal, onProgress: () => { if (src.times.length === 3) ctl.abort() } })).rejects.toThrow('Cancelled.')
+  expect(src.times).toHaveLength(3)
+})
+
+test('recording: not offered without support; stop ends every track and gives the blob once', async () => {
+  expect(canRecord()).toBe(false)
+  const tracks = [{ stop: vi.fn(), addEventListener: vi.fn() }, { stop: vi.fn(), addEventListener: vi.fn() }]
+  class FakeRecorder { state = 'inactive'; mimeType = 'video/webm'; ondataavailable: ((e: { data: Blob }) => void) | null = null; onstop: (() => void) | null = null
+    start() { this.state = 'recording' }
+    stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['abc']) }); this.onstop?.() } }
+  vi.stubGlobal('MediaRecorder', FakeRecorder)
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getDisplayMedia: vi.fn(async () => ({ getTracks: () => tracks, getVideoTracks: () => tracks })) } })
+  expect(canRecord()).toBe(true)
+  const got: Blob[] = []
+  const r = await record({ onStop: b => got.push(b) })
+  r.stop(); r.stop()
+  expect(got).toHaveLength(1)
+  expect(got[0]!.size).toBe(3)
+  expect(tracks.every(t => t.stop.mock.calls.length > 0)).toBe(true)
+  // ending the share from the system's own button stops it too
+  await record({ onStop: b => got.push(b) })
+  tracks[0]!.addEventListener.mock.calls.at(-1)![1]()
+  expect(got).toHaveLength(2)
+  // discard gives nothing
+  const d = await record({ onStop: b => got.push(b) })
+  d.discard()
+  expect(got).toHaveLength(2)
+  vi.unstubAllGlobals()
+})
