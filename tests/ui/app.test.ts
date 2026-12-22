@@ -372,3 +372,50 @@ test('the side panels are closed and opened from the top bar, the keyboard and t
   press('k', { ctrlKey: true })
   expect(root.textContent).toContain('Show or hide sections')
 })
+
+describe('the page follows the cursor', () => {
+  /** jsdom has no layout: the pane is 600 high, the score starts 100 below its top and moves with the scrolling */
+  function tall() {
+    const m = mount(), main = m.root.querySelector<HTMLElement>('.main')!
+    let top = 0
+    Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = Math.max(0, v) } })
+    const box = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 900, width: 900, x: 0, y: t, toJSON: () => '' })
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this === main ? box(50, 600) : this.matches('svg.tab') ? box(150 - top, 5000) : box(0, 0)
+    })
+    // two sections of 40 bars: several lines each
+    m.app.store.apply([{ type: 'addSection', name: 'Solo', sectionId: 's2', placementId: 'p2', measureId: 'm2', at: 1 }])
+    for (const sectionId of [m.app.store.get().sections[0]!.id, 's2']) for (let i = 0; i < 39; i++) {
+      m.app.store.apply([{ type: 'addMeasure', sectionId, at: 1, measureId: `${sectionId}-${i}` }])
+    }
+    return { ...m, main, scrolled: () => top, sys: (ref: number) => layoutTab(m.app.store.get(), 900).systems.find(s => s.measures.some(b => b.ref === ref))! }
+  }
+  afterEach(() => { vi.restoreAllMocks() })
+
+  test('a click on a section brings its first line to the top', () => {
+    const { root, scrolled, sys } = tall()
+    ;[...root.querySelectorAll<HTMLElement>('.sec-name')].find(s => s.textContent === 'Solo')!.click()
+    expect(sys(40).y).toBeGreaterThan(400)
+    expect(scrolled()).toBeCloseTo(sys(40).y + 100 - 16, 0)
+    // the first section shows from the very top, with the toolbar
+    root.querySelector<HTMLElement>('.sec-name')!.click()
+    expect(scrolled()).toBe(0)
+  })
+
+  test('moving down by keys scrolls just enough, moving inside the view does not scroll', () => {
+    const { main, scrolled, sys } = tall()
+    press('ArrowRight', { ctrlKey: true })
+    expect(scrolled()).toBe(0)
+    let n = 1
+    while (sys(n) === sys(0) || sys(n).y === sys(0).y) { press('ArrowRight', { ctrlKey: true }); n++ }
+    const s = sys(n)
+    expect(100 + s.y - scrolled()).toBeGreaterThanOrEqual(0)
+    expect(scrolled()).toBeGreaterThan(0)
+    // scrolled away by hand: typing comes back to the cursor, a theme change does not
+    main.scrollTop = 3000
+    document.querySelector<HTMLButtonElement>('[data-action="theme"]')!.click()
+    expect(scrolled()).toBe(3000)
+    press('5')
+    expect(scrolled()).toBeLessThan(1000)
+  })
+})

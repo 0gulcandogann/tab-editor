@@ -10,7 +10,7 @@ import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { hitTest } from '../editor/hitTest'
-import { layoutTab, type TabLayout } from '../render/tabLayout'
+import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
@@ -167,7 +167,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
     store,
     getCursorRef: () => cursor.ref,
-    jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...collapse(cursor), ref, beat: keepBeat ? cursor.beat : 0 }; render() },
+    jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...collapse(cursor), ref, beat: keepBeat ? cursor.beat : 0 }; aim = !keepBeat; render() },
     signal,
   })
 
@@ -191,6 +191,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
         if (ref < 0) return
         pending = null
         cursor = { ...collapse(cursor), ref, beat: 0 }
+        aim = true
         render()
       },
     },
@@ -208,6 +209,20 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   /** the layout on screen, for mouse clicks */
   let layout: TabLayout | null = null
+  const main = $<HTMLElement>('.main')
+  /** the bar the page last followed the cursor to; `aim` asks for its line at the top */
+  let shownRef = 0
+  let aim = false
+  /** Scrolls so that the cursor's line is in view: just enough, or to the top of the page. */
+  function followCursor(toTop: boolean) {
+    const svg = editor.querySelector('svg.tab'), sys = layout?.systems.find(s => s.measures.some(m => m.ref === cursor.ref))
+    if (!svg || !sys) return
+    const view = main.getBoundingClientRect(), top = svg.getBoundingClientRect().top + sys.y - view.top - 16
+    const under = top + 16 + systemHeight(store.get().tuning.length) + 16 - view.height
+    if ((toTop || top < 0) && sys === layout!.systems[0]) main.scrollTop = 0 // with the toolbar above it
+    else if (toTop || top < 0) main.scrollTop += top
+    else if (under > 0) main.scrollTop += Math.min(under, top) // a line taller than the page shows from its top
+  }
   function render() {
     const score = store.get()
     const refs = readingOrder(score)
@@ -247,6 +262,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     if (deps.desktop && title !== lastTitle) { lastTitle = title; deps.desktop.setTitle(title) }
     const fileKey = JSON.stringify([fileName, fileHandle && 'path' in fileHandle ? fileHandle.path : !!fileHandle, dirty])
     if (deps.onFileState && fileKey !== lastFileKey) { lastFileKey = fileKey; deps.onFileState({ name: fileName, handle: fileHandle, dirty }) }
+    if (aim || cursor.ref !== shownRef) followCursor(aim)
+    shownRef = cursor.ref
+    aim = false
     // tell plugins only once the page shows the new selection
     const selKey = sel ? `${sel.from}-${sel.to}` : ''
     if (selKey !== lastSelKey) { lastSelKey = selKey; host.emit('selectionChanged') }
@@ -271,6 +289,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   function load(score: Score, name: string, handle?: FileRef) {
     loading = true
     cursor = { ...initialCursor(), duration: cursor.duration }
+    aim = true
     pending = null
     store.reset(score)
     loading = false
@@ -421,6 +440,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     pending = r.pending
     if (r.edits.length) store.apply(r.edits, { mergeWithPrevious: r.mergeWithPrevious }) // store emits → render
     else render()
+    followCursor(false) // also when the page was scrolled away by hand
     return true
   }
 
