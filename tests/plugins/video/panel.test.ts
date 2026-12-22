@@ -1,0 +1,211 @@
+// @vitest-environment jsdom
+import { mountApp } from '../../../src/ui/app'
+import type { AiAccess, AiRequest } from '../../../src/plugins/api'
+import { createTabFromImagePlugin } from '../../../src/plugins/tabFromImage'
+import type { Kept } from '../../../src/plugins/tabFromImage/video/detect'
+import type { VideoDeps } from '../../../src/plugins/tabFromImage/video/panel'
+
+const settle = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)) }
+const k = (t: number, o: Partial<Kept> = {}): Kept => ({ t, how: t ? 'page' : 'start', shift: 0, rows: null, sameAs: null, ...o })
+type Shape = 'ok' | 'unread'
+const frameOf = (fret: number, shape: Shape = 'ok') => ({ hasTab: true, readable: shape === 'ok', tuning: null, timeSignature: null, confidence: 'high',
+  bars: shape === 'ok' ? [{ left: 0, right: 1, cutLeft: false, cutRight: false, beats: [{ duration: '1/1', dotted: false, triplet: false, rest: false, palmMute: false, notes: [{ string: 6, fret, bend: 'none', techniques: [] }] }] }] : [] })
+
+let current: { destroy(): void } | null = null
+afterEach(() => { current?.destroy(); current = null })
+
+async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => Promise<unknown> | undefined; open?: VideoDeps['open']; scan?: VideoDeps['scan']; canRecord?: boolean } = {}) {
+  document.body.innerHTML = ''; localStorage.clear()
+  const calls: AiRequest[] = [], aborted: boolean[] = []
+  let closed = 0
+  const ai: AiAccess = {
+    status: async () => ({ ready: true, label: 'Claude', problem: null }), openSettings: () => {},
+    run: async (req, opts) => {
+      calls.push(req)
+      opts?.signal?.addEventListener('abort', () => aborted.push(true))
+      return o.ai?.(req, calls.length) ?? { frames: req.images.map(i => frameOf(i.data[0]!)) }
+    },
+  }
+  const rec = { stop: vi.fn(), discard: vi.fn(), give: (_: Blob) => {} }
+  const video: VideoDeps = {
+    open: o.open ?? (async () => ({ duration: 60, width: 640, height: 360, close: () => { closed++ }, thumbnail: async () => 'data:,', gray: async () => { throw new Error('unused') },
+      png: async t => ({ mime: 'image/png', data: Uint8Array.of(t % 24) }) })),
+    scan: o.scan ?? (async () => o.kept ?? [k(0), k(4), k(8)]),
+    canRecord: () => o.canRecord ?? true,
+    record: async r => { rec.give = r.onStop; return rec },
+  }
+  const root = document.createElement('div'); document.body.append(root)
+  const plugin = { ...createTabFromImagePlugin({ toPng: async () => ({ mime: 'image/png', data: Uint8Array.of(1) }), video }), builtin: true }
+  const app = mountApp(root, { plugins: [plugin], confirm: () => true, ai })
+  current = app
+  await app.ready
+  root.querySelector<HTMLButtonElement>('.plug.panel[data-panel="tab-from-image.panel"] h4 button')!.click()
+  await settle()
+  const panel = root.querySelector<HTMLElement>('.plug.panel[data-panel="tab-from-image.panel"] .panel-body')!
+  const dlg = () => document.querySelector<HTMLElement>('.tfv')
+  const btn = (a: string) => document.querySelector<HTMLButtonElement>(`[data-v="${a}"]`)
+  const click = async (a: string) => { btn(a)!.click(); await settle() }
+  const drop = async (type: string) => {
+    const e = new Event('drop', { bubbles: true, cancelable: true })
+    const f = new File([new Uint8Array([1])], type.startsWith('video') ? 'riff.mp4' : 'a.png', { type })
+    Object.defineProperty(e, 'dataTransfer', { value: { files: [f], items: [] } })
+    panel.querySelector('.tfi-drop')!.dispatchEvent(e); await settle()
+  }
+  const toFrames = async () => { await drop('video/mp4'); await click('scan') }
+  const frets = () => { const s = app.store.get(); const sec = s.sections.find(x => x.name === 'From video'); return sec?.measureIds.map(id => { const b = s.measures.find(m => m.id === id)!.voices[0]!.beats[0]!; return b.rest ? '-' : b.notes[0]!.fret }) }
+  return { app, root, panel, dlg, btn, click, drop, toFrames, frets, calls, aborted, rec, closed: () => closed }
+}
+
+test('dropping a video opens the preview; dropping an image still adds a screenshot', async () => {
+  const s = await setup()
+  await s.drop('image/png')
+  expect(s.panel.querySelectorAll('.tfi-thumb')).toHaveLength(1)
+  expect(s.dlg()).toBeNull()
+  await s.drop('video/mp4')
+  expect(s.dlg()!.textContent).toContain('riff.mp4')
+  expect(s.btn('scan')).not.toBeNull()
+  expect(s.calls).toHaveLength(0)
+})
+
+test('a video that cannot be opened shows why in the panel', async () => {
+  const s = await setup({ open: async () => { throw new Error('This video cannot be played here.') } })
+  await s.drop('video/mp4')
+  expect(s.dlg()).toBeNull()
+  expect(s.panel.textContent).toContain('This video cannot be played here.')
+})
+
+test('frames marked sameAs start off; switching one on changes the request count', async () => {
+  const s = await setup({ kept: [k(0), k(4), k(8), k(12), k(16, { sameAs: 0 })] })
+  await s.toFrames()
+  expect(s.dlg()!.textContent).toContain('4 frames, 1 request')
+  expect(s.dlg()!.textContent).toContain('same as 0:00')
+  const box = s.dlg()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[4]!
+  expect(box.checked).toBe(false)
+  box.click(); await settle()
+  expect(s.dlg()!.textContent).toContain('5 frames, 2 requests')
+})
+
+test('over 40 frames, Read tab is off and says why; no tab found says so', async () => {
+  const s = await setup({ kept: Array.from({ length: 41 }, (_, i) => k(i)) })
+  await s.toFrames()
+  expect(s.btn('read')!.disabled).toBe(true)
+  expect(s.dlg()!.textContent).toContain('At most 40 frames')
+  const none = await setup({ kept: [] })
+  await none.toFrames()
+  expect(none.dlg()!.textContent).toContain('No tab was found')
+})
+
+test('a read inserts one From video section in one undo step, and the dialog closes while it reads', async () => {
+  let go!: () => void
+  const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(i => frameOf(i.data[0]!)) }) }) })
+  await s.toFrames()
+  await s.click('read')
+  expect(s.dlg()).toBeNull()
+  expect(s.panel.textContent).toContain('Reading 1 of 1')
+  go(); await settle()
+  expect(s.frets()).toEqual([0, 4, 8])
+  expect(s.panel.textContent).toContain('Read 3 bars')
+  s.app.store.undo()
+  expect(s.frets()).toBeUndefined()
+})
+
+test('a failed request inserts nothing, and Retry continues', async () => {
+  const s = await setup({ kept: [0, 1, 2, 3, 4, 5].map(t => k(t)), ai: (_r, call) => (call === 2 ? Promise.reject(new Error('Rate limited')) : undefined) })
+  await s.toFrames(); await s.click('read')
+  expect(s.panel.textContent).toContain('Rate limited')
+  expect(s.frets()).toBeUndefined()
+  await s.click('retry')
+  expect(s.frets()).toEqual([0, 1, 2, 3, 4, 5])
+  expect(s.calls.map(c => c.images.length)).toEqual([4, 2, 2])
+})
+
+test('Read again fills the empty bar as its own undo step', async () => {
+  let bad = true
+  const s = await setup({ ai: async req => ({ frames: req.images.map(i => frameOf(i.data[0]!, i.data[0] === 4 && bad ? 'unread' : 'ok')) }) })
+  await s.toFrames(); await s.click('read')
+  expect(s.frets()).toEqual([0, '-', 8])
+  expect(s.panel.textContent).toContain('could not read 0:04 (bar 2 left empty)')
+  await s.click('reread') // still unreadable
+  expect(s.frets()).toEqual([0, '-', 8])
+  expect(s.panel.textContent).toContain('0:04 still could not be read')
+  bad = false
+  await s.click('reread')
+  expect(s.frets()).toEqual([0, 4, 8])
+  expect(s.btn('reread')).toBeNull()
+  s.app.store.undo()
+  expect(s.frets()).toEqual([0, '-', 8])
+})
+
+test('Read again refuses once the user has written in the bar, or removed it', async () => {
+  let bad = true
+  const s = await setup({ ai: async req => ({ frames: req.images.map(i => frameOf(i.data[0]!, i.data[0] === 4 && bad ? 'unread' : 'ok')) }) })
+  await s.toFrames(); await s.click('read')
+  bad = false
+  const id = s.app.store.get().sections.find(x => x.name === 'From video')!.measureIds[1]!
+  s.app.store.apply([{ type: 'setNote', measureId: id, beat: 0, string: 0, fret: 9 }])
+  await s.click('reread')
+  expect(s.frets()).toEqual([0, 9, 8])
+  expect(s.panel.textContent).toContain('no longer empty')
+})
+
+test('Cancel, Clear or closing the app during a read stops it and inserts nothing', async () => {
+  for (const how of ['cancel', 'clear', 'destroy'] as const) {
+    let go!: () => void
+    const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(() => frameOf(1)) }) }) })
+    await s.toFrames(); await s.click('read')
+    if (how === 'destroy') { s.app.destroy(); current = null } else if (how === 'clear') { await s.click('cancel'); await s.click('clear') } else await s.click('cancel')
+    go(); await settle()
+    expect(s.frets(), how).toBeUndefined()
+    expect(s.aborted, how).toEqual([true])
+    if (how !== 'cancel') expect(s.closed(), how).toBe(1)
+  }
+})
+
+test('closing the dialog during a scan stops the scan and frees the video', async () => {
+  let signal!: AbortSignal
+  const s = await setup({ scan: (_src, o) => { signal = o.signal; return new Promise((_, no) => o.signal.addEventListener('abort', () => no(new Error('Cancelled.')))) } })
+  await s.drop('video/mp4'); await s.click('scan')
+  expect(s.dlg()!.textContent).toContain('Looking for the tab')
+  await s.click('close')
+  expect(signal.aborted).toBe(true)
+  expect(s.dlg()).toBeNull()
+  expect(s.closed()).toBe(1)
+})
+
+test('a song whose string count changed during the read gives a message, and Retry costs nothing', async () => {
+  let go!: () => void
+  const s = await setup({ ai: req => new Promise(r => { go = () => r({ frames: req.images.map(() => ({ ...frameOf(1), tuning: ['E', 'B', 'G', 'D', 'A', 'E'] })) }) }) })
+  await s.toFrames(); await s.click('read')
+  s.app.store.apply([{ type: 'setTuning', tuning: [64, 59, 55, 50, 45, 40, 35] }])
+  go(); await settle()
+  expect(s.panel.textContent).toContain('The image has 6 strings; the song has 7.')
+  s.app.store.undo()
+  await s.click('retry')
+  expect(s.frets()).toEqual([1, 1, 1])
+  expect(s.calls).toHaveLength(1)
+})
+
+test('recording: Stop opens the preview, Discard does not; not offered without support', async () => {
+  const s = await setup()
+  await s.click('record')
+  expect(s.panel.textContent).toContain('Recording')
+  await s.click('stop')
+  expect(s.rec.stop).toHaveBeenCalled()
+  s.rec.give(new Blob(['x'], { type: 'video/webm' })); await settle()
+  expect(s.dlg()!.textContent).toContain('Screen recording')
+  await s.click('close')
+  await s.click('record'); await s.click('discard')
+  expect(s.rec.discard).toHaveBeenCalled()
+  expect(s.panel.textContent).not.toContain('Recording')
+  expect((await setup({ canRecord: false })).btn('record')).toBeNull()
+})
+
+test('keys typed in the dialog do not reach the song; Escape closes it', async () => {
+  const s = await setup()
+  await s.drop('video/mp4')
+  const key = (key: string) => s.dlg()!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  key('7')
+  expect(s.app.store.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([])
+  key('Escape'); await settle()
+  expect(s.dlg()).toBeNull()
+})

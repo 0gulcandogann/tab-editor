@@ -37,7 +37,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
 - **Light and dark themes.**
-- **Tab from image** (desktop app). Paste or drop a screenshot of tab, for example from a video, and it is read into a new section that you can edit. It uses Claude or ChatGPT, either through your own subscription or with an API key ([setup](#tab-from-image)).
+- **Tab from image or video** (desktop app). Paste a screenshot, drop a video or record your screen, and the tab written in it is read into a new section that you can edit. It uses Claude or ChatGPT, either through your own subscription or with an API key ([setup](#tab-from-image-or-video)).
 - **Plugins.** A small JavaScript API for commands, panels, file importers and exporters. The plain-text tab export is itself a plugin.
 
 <p align="center">
@@ -58,9 +58,16 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 - **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
 - **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
 
-## Tab from image
+## Tab from image or video
 
-The **Tab from image** panel on the right reads tab from a screenshot. Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four frames of the same riff. Press **Read tab**, and the result is added as a new section after the one you are in. `Ctrl`+`Z` removes it again.
+The **Tab from image or video** panel on the right reads tab from a screenshot. Take a screenshot (`Win`+`Shift`+`S` on Windows, `Cmd`+`Shift`+`4` on macOS), then paste it into the open panel with `Ctrl`+`V`, or drop the image file on it. You can add up to four frames of the same riff. Press **Read tab**, and the result is added as a new section after the one you are in. `Ctrl`+`Z` removes it again.
+
+For a **video**, drop the file on the panel, or press **Record screen**, let the video play in your browser, and press **Stop**. Drag a box around the tab, press **Find tab**, switch off the pictures you do not need, and press **Read tab**. Up to 10 minutes and 40 pictures. Things to know:
+
+- The tab has to be written on screen. Sound and the player's hands are not used.
+- A page that comes back later is read once. Its later pictures start switched off.
+- A picture that cannot be read leaves one empty bar, and the panel says which moment it was. **Read … again** retries only that one.
+- The video stays on your computer. Only the chosen pictures are sent.
 
 Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
 

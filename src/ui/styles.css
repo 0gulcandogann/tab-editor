@@ -208,3 +208,23 @@ svg.tab { display: block; font-family: var(--mono); }
 @keyframes tfi-spin { to { transform: rotate(360deg); } }
 
 svg.tab { cursor: text; }
+
+/* Tab from video */
+.tfv-wrap { flex-wrap: wrap; }
+.tfv-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.tfv { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgb(0 0 0 / 0.28); outline: none; }
+.tfv-box { width: min(860px, 94vw); max-height: 92vh; overflow: auto; border: 1px solid var(--ink-15); border-radius: 10px; background: var(--paper); color: var(--ink); padding: 14px 18px; box-shadow: 0 16px 48px rgb(0 0 0 / 0.25); font: 13px var(--sans); }
+.tfv-head { display: flex; align-items: center; gap: 12px; }
+.tfv-head h3 { flex: 1; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px var(--mono); }
+.tfv-hint { color: var(--ink-60); margin: 8px 0; }
+.tfv-stage { position: relative; margin: 0 auto 10px; border: 1px solid var(--ink-15); cursor: crosshair; touch-action: none; user-select: none; background: var(--panel); }
+.tfv-stage img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.tfv-mark { position: absolute; border: 2px solid var(--accent); box-shadow: 0 0 0 1px #fff8; pointer-events: none; }
+.tfv-range { display: grid; grid-template-columns: 40px 1fr 48px; gap: 8px; align-items: center; margin: 4px 0; }
+.tfv-range input { accent-color: var(--accent); }
+.tfv-range output { font: 12px var(--mono); }
+.tfv progress { width: 100%; accent-color: var(--accent); }
+.tfv-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.tfv-frame { border: 1px solid var(--ink-15); border-radius: 6px; padding: 6px; font: 12px var(--mono); cursor: pointer; }
+.tfv-frame img { display: block; width: 100%; min-height: 60px; margin-bottom: 4px; background: var(--panel); }
+.tfv-frame:has(input:not(:checked)) img { opacity: .35; }

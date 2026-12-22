@@ -179,7 +179,7 @@ test('when the AI is not ready the panel shows the problem and opens AI settings
 
 test('without ctx.ai the panel says it needs the desktop app', async () => {
   const { panel } = await setup()
-  expect(text(panel)).toContain('Reading tab from an image needs the desktop app.')
+  expect(text(panel)).toContain('Reading tab from an image or a video needs the desktop app.')
 })
 
 test('a text paste is not taken by the panel: it goes on to the editor', async () => {

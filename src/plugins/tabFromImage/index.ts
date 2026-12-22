@@ -1,5 +1,5 @@
 /**
- * "Tab from image": paste or drop a screenshot of tab, and the user's AI reads it into a new,
+ * "Tab from image or video": paste or drop a screenshot of tab, or give it a video, and the user's AI reads it into a new,
  * editable section (one undo step). Desktop app only: it needs ctx.ai.
  */
 import { TUNINGS } from '../../core/tuning'
@@ -7,6 +7,7 @@ import type { AiImage, Plugin, PluginContext } from '../api'
 import { AnswerError, TAB_SCHEMA, answerToMeasures, insertDraft, parseAnswer } from './answer'
 import { toPng as realToPng } from './images'
 import { buildPrompt } from './prompt'
+import { mountVideo, realVideo, type VideoDeps } from './video/panel'
 
 export const MAX_IMAGES = 4
 
@@ -26,10 +27,10 @@ function thumbnailUrl(f: Blob): string | null {
   }
 }
 
-function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Promise<AiImage>): () => void {
+function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Promise<AiImage>, videoDeps: VideoDeps): () => void {
   el.classList.add('tfi')
   if (!ctx.ai) {
-    el.innerHTML = '<p class="tfi-note">Reading tab from an image needs the desktop app.</p>'
+    el.innerHTML = '<p class="tfi-note">Reading tab from an image or a video needs the desktop app.</p>'
     return () => {}
   }
   const ai = ctx.ai
@@ -42,12 +43,21 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   let offer: { tuning: number[]; name: string } | null = null
   let label = ''
 
+  const box = document.createElement('div'), videoBox = document.createElement('div')
+  el.append(box, videoBox)
+  const offerTuning = (tuning: number[], names: string[]) => { offer = { tuning, name: tuningName(tuning) ?? names.join(' ') } }
+  const video = mountVideo(videoBox, ctx, ai, videoDeps, (tuning, names) => {
+    offer = null
+    if (tuning && !sameTuning(tuning, ctx.score.get().tuning)) offerTuning(tuning, names ?? [])
+    render()
+  })
+
   const render = () => {
     const reading = running !== null
-    el.innerHTML = `
-      <div class="tfi-drop" data-role="drop" tabindex="0">Paste (Ctrl+V) or drop a screenshot of tab
+    box.innerHTML = `
+      <div class="tfi-drop" data-role="drop" tabindex="0">Paste (Ctrl+V) or drop a screenshot of tab, or drop a video
         <button class="chip" data-action="pick">Choose…</button>
-        <input type="file" accept="image/*" multiple hidden data-role="file">
+        <input type="file" accept="image/*,video/*" multiple hidden data-role="file">
       </div>
       <div class="tfi-thumbs">${shots.map((s, i) => `
         <span class="tfi-thumb">${s.url ? `<img src="${s.url}" alt="">` : `<span class="tfi-ph">${i + 1}</span>`}
@@ -64,7 +74,10 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   }
   const say = (text: string, isProblem = false) => { note = text; problem = isProblem; render() }
 
+  const isVideo = (f: File) => f.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|mkv)$/i.test(f.name)
   const add = async (files: File[]) => {
+    const clip = files.find(isVideo)
+    if (clip) { video.load(clip); return }
     for (const f of files.filter(f => f.type.startsWith('image/'))) {
       if (shots.length >= MAX_IMAGES) { say(`At most ${MAX_IMAGES} images can be read at once.`, true); return }
       try {
@@ -81,7 +94,7 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   const imagesIn = (data: DataTransfer | null): File[] => {
     if (!data) return []
     const fromItems = [...(data.items ?? [])].filter(i => i.kind === 'file').map(i => i.getAsFile()).filter((f): f is File => !!f)
-    return (fromItems.length ? fromItems : [...(data.files ?? [])]).filter(f => f.type.startsWith('image/'))
+    return (fromItems.length ? fromItems : [...(data.files ?? [])]).filter(f => f.type.startsWith('image/') || isVideo(f))
   }
 
   const read = async () => {
@@ -119,7 +132,7 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
       const done = [`Read ${n} bar${n === 1 ? '' : 's'}`, `confidence ${answer.confidence}`]
       if (answer.confidence !== 'high') done.push('check the rhythm')
       if (tuning && !sameTuning(tuning, score.tuning)) {
-        offer = { tuning, name: tuningName(tuning) ?? (answer.tuning ?? []).join(' ') }
+        offerTuning(tuning, answer.tuning ?? [])
       }
       note = [done.join(' · '), ...warnings].join('. ')
       problem = false
@@ -174,13 +187,14 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   void ai.status().then(s => { label = s.label; if (!running) render() }, () => {})
   return () => {
     life.abort()
+    video.destroy()
     running?.abort()
     clearInterval(timer)
     for (const s of shots) if (s.url) URL.revokeObjectURL(s.url)
   }
 }
 
-export function createTabFromImagePlugin(opts: { toPng?: (b: Blob) => Promise<AiImage> } = {}): Plugin {
+export function createTabFromImagePlugin(opts: { toPng?: (b: Blob) => Promise<AiImage>; video?: VideoDeps } = {}): Plugin {
   const toPng = opts.toPng ?? (b => realToPng(b))
   return {
     id: 'tab-from-image',
@@ -188,7 +202,7 @@ export function createTabFromImagePlugin(opts: { toPng?: (b: Blob) => Promise<Ai
     version: '1.0.0',
     apiVersion: 1,
     activate(ctx) {
-      ctx.panels.register({ id: 'tab-from-image.panel', title: 'Tab from image', mount: el => mountPanel(el, ctx, toPng) })
+      ctx.panels.register({ id: 'tab-from-image.panel', title: 'Tab from image or video', mount: el => mountPanel(el, ctx, toPng, opts.video ?? realVideo) })
     },
   }
 }
