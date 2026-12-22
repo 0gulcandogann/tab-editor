@@ -1,4 +1,4 @@
-import { ImportError, toScore, type ImportedBar, type ImportedSong } from '../../src/import/song'
+import { ImportError, addTo, toScore, type ImportedBar, type ImportedSong } from '../../src/import/song'
 
 const bar = (fret: number, o: Partial<ImportedBar> = {}): ImportedBar =>
   ({ time: { num: 4, den: 4 }, beats: [{ duration: { value: 1, dots: 0 }, rest: false, notes: [{ string: 0, fret }] }], ...o })
@@ -38,7 +38,7 @@ test('signs that make no sense lose no bar and never hang', () => {
 test('the time signature is there where it changes, also after a jump back', () => {
   const three = { time: { num: 3, den: 4 } }
   const { score } = toScore(song([bar(1, { marker: 'A', repeatStart: true }), bar(2, three), bar(3, { ...three, marker: 'B', repeatEnd: 2 }), bar(4, three)]), 0)
-  expect(score.measures.map(m => m.timeSignature?.num ?? '-')).toEqual([4, 3, '-', '-'])
+  expect(score.measures.map(m => m.timeSignature?.num ?? '-')).toEqual([4, 3, 3, 3])
 })
 test('an empty bar gets a rest, no bars is an error, and what was left out is said', () => {
   const s = song([{ ...bar(1), beats: [] }])
@@ -47,4 +47,13 @@ test('an empty bar gets a rest, no bars is an error, and what was left out is sa
   expect(r.score.measures[0]!.voices[0]!.beats[0]!.rest).toBe(true)
   expect(r.notes).toEqual(['Guess.', 'Left out: grace notes.'])
   expect(() => toScore(song([]), 0)).toThrow(ImportError)
+})
+test('added to a song it goes after the part under the cursor, with names of its own', () => {
+  const a = toScore(song([bar(1, { marker: 'Intro' }), bar(2, { marker: 'Verse' })]), 0).score, b = toScore(song([bar(7, { marker: 'Intro' }), bar(8)]), 0).score
+  const both = addTo(a, b, a.songOrder[0]!.id), names = both.songOrder.map(p => both.sections.find(s => s.id === p.sectionId)!.name)
+  expect(names).toEqual(['Intro', 'Intro (2)', 'Verse'])
+  expect(addTo(a, b, null).songOrder.at(-1)!.sectionId).toBe(b.sections[0]!.id)
+  expect(both.meta).toEqual(a.meta)
+  const bass = { ...b, tuning: [43, 38, 33, 28] }
+  expect(() => addTo(a, bass, null)).toThrow('It has 4 strings; the open song has 6.')
 })

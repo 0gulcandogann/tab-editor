@@ -99,19 +99,27 @@ export function toScore(song: ImportedSong, index: number): { score: Score; note
   // a part that is never reached (an ending for a round that does not come) is still kept
   runs.forEach((_, i) => { if (!songOrder.some(p => p.sectionId === sections[i]!.id)) songOrder.push({ id: newId(), sectionId: sections[i]!.id, repeat: 1 }) })
 
-  // the time signature is written where it changes, also when a part is reached from another place
-  const sign = (i: number) => { measures[i]!.timeSignature = { ...bars[i]!.time } }
+  // every part carries its time signature on its first bar, so it is right wherever it is played
   const equal = (a: TimeSig, b: TimeSig) => a.num === b.num && a.den === b.den
-  runs.forEach(r => { for (let i = r.from + 1; i <= r.to; i++) if (!equal(bars[i]!.time, bars[i - 1]!.time)) sign(i) })
-  let meter: TimeSig | null = null
-  for (const p of songOrder) {
-    const r = runs[sections.findIndex(s => s.id === p.sectionId)]!, first = bars[r.from]!.time, last = bars[r.to]!.time
-    if (!meter || !equal(meter, first) || (p.repeat > 1 && !equal(last, first))) sign(r.from)
-    meter = last
-  }
+  runs.forEach(r => { for (let i = r.from; i <= r.to; i++) if (i === r.from || !equal(bars[i]!.time, bars[i - 1]!.time)) measures[i]!.timeSignature = { ...bars[i]!.time } })
   const score = validateScore({
     formatVersion: 1, meta: { title: song.title, artist: song.artist }, tuning: track.tuning, capo: track.capo,
     keySignature: song.keySignature, sections, measures, songOrder,
   })
   return { score, notes: [...song.hints, ...(track.leftOut.size ? [`Left out: ${[...track.leftOut].join(', ')}.`] : [])] }
+}
+
+/** `song` with all parts of `add` after the placement `after` (or at the end). Both need the same number of strings. */
+export function addTo(song: Score, add: Score, after: string | null): Score {
+  if (song.tuning.length !== add.tuning.length) throw new ImportError(`It has ${add.tuning.length} strings; the open song has ${song.tuning.length}.`)
+  const names = new Set(song.sections.map(s => s.name))
+  const sections = add.sections.map(s => {
+    let name = s.name
+    for (let n = 2; names.has(name); n++) name = `${s.name} (${n})`
+    names.add(name)
+    return { ...s, name }
+  })
+  const at = after === null ? -1 : song.songOrder.findIndex(p => p.id === after), index = at < 0 ? song.songOrder.length : at + 1
+  return validateScore({ ...song, sections: [...song.sections, ...sections], measures: [...song.measures, ...add.measures],
+    songOrder: [...song.songOrder.slice(0, index), ...add.songOrder, ...song.songOrder.slice(index)] })
 }

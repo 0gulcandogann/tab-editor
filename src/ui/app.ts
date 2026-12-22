@@ -12,12 +12,16 @@ import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit
 import { hitTest } from '../editor/hitTest'
 import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
+import { IMPORT_TYPES } from '../import/read'
+import { addTo } from '../import/song'
+import type { FetchPage } from '../io/fetchPage'
+import { openImport } from './importDialog'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 import { mountPalette } from './palette'
 import { mountPanels, type Side } from './panels'
 import { createPluginHost, keyName } from '../plugins/host'
-import type { AiAccess, Plugin } from '../plugins/api'
+import type { AiAccess, Plugin, EditorAccess } from '../plugins/api'
 
 /** Time signatures offered in the top bar. */
 const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7/8', '9/8', '12/8']
@@ -67,6 +71,8 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** gets a page from a link (desktop app only) */
+  fetchPage?: FetchPage
   /** the user's AI, for built-in plugins (desktop app only) */
   ai?: AiAccess
   /** the file the restored song belongs to, and whether it had unsaved edits (desktop app) */
@@ -126,6 +132,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
         <div class="file-menu" hidden>
           <button data-op="new">New</button>
           <button data-op="open">Open… <kbd>Ctrl O</kbd></button>
+          <button data-op="import">Import… <kbd>Ctrl I</kbd></button>
           <button data-op="save">Save <kbd>Ctrl S</kbd></button>
           <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
         </div></span>
@@ -174,6 +181,21 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   // ---- plugins ----
   let lastSelKey = ''
   let lastTitle = ''
+  /** the cursor, for plugins and imports */
+  const editorAccess: EditorAccess = {
+    cursorSection() {
+      const ref = readingOrder(store.get())[cursor.ref]
+      return ref ? { sectionId: ref.sectionId, placementId: ref.placementId } : null
+    },
+    reveal(sectionId) {
+      const ref = readingOrder(store.get()).findIndex(r => r.sectionId === sectionId)
+      if (ref < 0) return
+      pending = null
+      cursor = { ...collapse(cursor), ref, beat: 0 }
+      aim = true
+      render()
+    },
+  }
   const host = createPluginHost({
     store,
     getSelection() {
@@ -181,20 +203,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (!sel) return null
       return { measureIds: readingOrder(store.get()).slice(sel.from, sel.to + 1).map(r => r.measureId) }
     },
-    editor: {
-      cursorSection() {
-        const ref = readingOrder(store.get())[cursor.ref]
-        return ref ? { sectionId: ref.sectionId, placementId: ref.placementId } : null
-      },
-      reveal(sectionId) {
-        const ref = readingOrder(store.get()).findIndex(r => r.sectionId === sectionId)
-        if (ref < 0) return
-        pending = null
-        cursor = { ...collapse(cursor), ref, beat: 0 }
-        aim = true
-        render()
-      },
-    },
+    editor: editorAccess,
     ai: deps.ai,
     report(name, err) {
       console.warn(`tab.editor: plugin ${name} failed`, err)
@@ -349,10 +358,42 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     load(createScore(), UNTITLED)
   }
 
+  /** Text tab, a link or a Guitar Pro file, as a new song or as parts of this one. */
+  function showImport(file?: File) {
+    pending = null
+    openImport(root.querySelector<HTMLElement>('.app')!, {
+      ...(deps.fetchPage ? { fetchPage: deps.fetchPage } : {}),
+      strings: () => store.get().tuning.length,
+      open(score, name) {
+        if (!mayDiscard()) return false
+        load(score, `${name.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Tab'}.tabe`)
+        dirty = true
+        render()
+        return true
+      },
+      add(score) {
+        const at = editorAccess.cursorSection()?.placementId ?? null
+        store.commit(addTo(store.get(), score, at))
+        editorAccess.reveal(score.songOrder[0]!.sectionId)
+        return true
+      },
+    }, file)
+  }
+  const importable = (f: File | undefined) => !!f && IMPORT_TYPES.some(t => f.name.toLowerCase().endsWith(t))
+  document.addEventListener('dragover', e => { if (!e.defaultPrevented && e.dataTransfer?.types.includes('Files')) e.preventDefault() }, { signal })
+  document.addEventListener('drop', e => {
+    const f = e.dataTransfer?.files[0]
+    if (e.defaultPrevented || !f) return
+    e.preventDefault() // else the browser would leave the page and show the file
+    if (importable(f)) showImport(f)
+    else toast(`${f.name} cannot be opened here. Drop a Guitar Pro or text file.`)
+  }, { signal })
+
   function fileOp(op: string | undefined) {
     fileMenu.hidden = true
     if (op === 'new') newSong()
     else if (op === 'open') void openFile()
+    else if (op === 'import') showImport()
     else if (op === 'save') void saveFile(false)
     else if (op === 'save-as') void saveFile(true)
   }
@@ -457,6 +498,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (k === 'v') return
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
+      if (k === 'i' && !e.shiftKey) { e.preventDefault(); showImport(); return }
       if (k === 'k') { e.preventDefault(); pending = null; palette.open(); return }
       if (k === 'b' && !e.shiftKey) { e.preventDefault(); togglePanel('left'); return }
     }
@@ -596,6 +638,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   $<HTMLButtonElement>('[data-action="palette"]').addEventListener('click', () => palette.open(), { signal })
   host.addBuiltinCommand('app.new', 'New song', newSong)
   host.addBuiltinCommand('app.open', 'Open…', openFile)
+  host.addBuiltinCommand('app.import', 'Import tab or a Guitar Pro file…', () => showImport())
   host.addBuiltinCommand('app.save', 'Save', () => saveFile(false))
   host.addBuiltinCommand('app.save-as', 'Save as…', () => saveFile(true))
   host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))

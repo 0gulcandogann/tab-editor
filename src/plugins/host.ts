@@ -41,7 +41,7 @@ export interface PluginHost {
 const PLUGIN_ID = /^[a-z0-9][a-z0-9-.]*$/
 /** shortcuts the editor itself uses; plugins cannot take them */
 const RESERVED = new Set([
-  'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+G', 'Ctrl+S', 'Ctrl+Shift+S', 'Ctrl+O', 'Ctrl+K', 'Ctrl+B', 'Ctrl+Alt+B',
+  'Ctrl+Z', 'Ctrl+Y', 'Ctrl+Shift+Z', 'Ctrl+C', 'Ctrl+X', 'Ctrl+V', 'Ctrl+A', 'Ctrl+G', 'Ctrl+S', 'Ctrl+Shift+S', 'Ctrl+O', 'Ctrl+I', 'Ctrl+K', 'Ctrl+B', 'Ctrl+Alt+B',
   'Ctrl+Enter', 'Ctrl+Backspace', 'Ctrl+ArrowLeft', 'Ctrl+ArrowRight', 'Ctrl+ArrowUp', 'Ctrl+ArrowDown',
 ])
 

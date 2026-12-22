@@ -55,7 +55,7 @@ test.each([3, 4, 5] as const)('a Guitar Pro %s file opens with its bars, tuning,
   expect(score.meta).toEqual({ title: 'Song', artist: 'Band' })
   expect([score.tuning, score.capo, score.keySignature]).toEqual([[64, 59, 55, 50, 45, 38], 2, 1])
   expect(beats(song)).toEqual([{ string: 0, fret: 3 }, { string: 5, fret: 0 }, { string: 5, fret: 0, tieFromPrev: true }])
-  expect(score.measures.map(m => m.timeSignature)).toEqual([{ num: 3, den: 4 }, undefined])
+  expect(score.measures.map(m => m.timeSignature)).toEqual([{ num: 3, den: 4 }, { num: 3, den: 4 }])
   expect(score.songOrder.map(p => [score.sections.find(s => s.id === p.sectionId)!.name, p.repeat])).toEqual([['Part 1', 1], ['Verse', 2]])
   expect(notes).toEqual([])
 })

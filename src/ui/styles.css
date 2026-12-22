@@ -240,3 +240,10 @@ svg.tab { cursor: text; }
 .tfv-frame img { display: block; width: 100%; min-height: 60px; margin-bottom: 4px; background: var(--panel); }
 .tfv-frame.wide { grid-column: 1 / -1; }
 .tfv-frame:has(input:not(:checked)) img { opacity: .35; }
+.import textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 90px; max-height: 40vh; border: 1px solid var(--ink-15); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px/1.35 var(--mono); padding: 8px 10px; white-space: pre; overflow: auto; }
+.import textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.import .ai-box { width: min(680px, 94vw); max-height: 92vh; overflow: auto; }
+.import .ai-line { min-height: 1.4em; } .import .ai-line.bad { color: var(--accent); }
+.import select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--ink-15); border-radius: 6px; padding: 4px 6px; max-width: 100%; }
+.import-preview { border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
+.import-preview img { display: block; width: 100%; }

@@ -2,6 +2,7 @@
 //! this side only reads and writes files and tells the app which file it was started with.
 
 mod ai;
+mod fetch;
 
 use std::fs;
 use std::sync::Mutex;
@@ -60,6 +61,12 @@ fn ai_clear_key(provider: String) -> Result<(), String> {
     ai::keys::clear(&provider)
 }
 
+/// One page or file from a link, as raw bytes.
+#[tauri::command]
+async fn fetch_page(url: String) -> Result<tauri::ipc::Response, String> {
+    fetch::page(url).await.map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 fn initial_file(pending: tauri::State<PendingOpen>) -> Option<String> {
     let opened = pending.0.lock().ok().and_then(|mut p| p.take());
@@ -85,7 +92,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            read_text, write_text, write_bytes, initial_file, ai_status, ai_run, ai_cancel, ai_set_key, ai_clear_key
+            read_text, write_text, write_bytes, initial_file, ai_status, ai_run, ai_cancel, ai_set_key, ai_clear_key, fetch_page
         ])
         .build(tauri::generate_context!())
         .expect("error while starting tab.editor");
