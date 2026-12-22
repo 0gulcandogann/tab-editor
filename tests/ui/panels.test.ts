@@ -8,14 +8,14 @@ function memory(init: Record<string, string> = {}) {
 const frame = () => new Promise(r => setTimeout(r, 40))
 
 function setup(store = memory()) {
-  document.body.innerHTML = '<div class="body"></div>'
+  document.body.innerHTML = '<div class="body"><nav class="side"></nav><main></main><aside class="plugins"></aside></div>'
   const body = document.querySelector<HTMLElement>('.body')!
   const life = new AbortController()
   let resized = 0
-  mountPanels(body, { storage: store, onResize: () => { resized++ }, signal: life.signal })
+  const panels = mountPanels(body, { storage: store, onResize: () => { resized++ }, signal: life.signal })
   const handle = (side: 'left' | 'right') => body.querySelector<HTMLElement>(`.resizer[data-side="${side}"]`)!
   const width = (side: 'left' | 'right') => Number.parseFloat(body.style.getPropertyValue(`--${side}`))
-  return { body, store, handle, width, resizes: () => resized, life }
+  return { body, store, panels, handle, width, resizes: () => resized, life }
 }
 function drag(el: HTMLElement, dx: number) {
   const ev = (type: string, x: number) => {
@@ -89,5 +89,29 @@ test('a narrow window shrinks the panels on screen but keeps the saved preferenc
   expect(JSON.parse(store.getItem(PANELS_KEY)!).right).toBe(400)
   Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 2000 })
   window.dispatchEvent(new Event('resize'))
+  expect(width('right')).toBe(400)
+})
+
+test('a panel closes to nothing, opens at its old width, and both are remembered', async () => {
+  const { body, panels, handle, width, store, resizes } = setup(memory({ [PANELS_KEY]: JSON.stringify({ left: 300, right: 400 }) }))
+  const side = body.querySelector<HTMLElement>('.side')!
+  const before = resizes()
+  expect(panels.toggle('left')).toBe(false)
+  expect(panels.isOpen('left')).toBe(false)
+  expect([width('left'), side.hidden, handle('left').hidden]).toEqual([0, true, true])
+  expect([width('right'), body.querySelector<HTMLElement>('.plugins')!.hidden]).toEqual([400, false])
+  await frame()
+  expect(resizes()).toBeGreaterThan(before) // the tab uses the new room
+  const next = setup(store)
+  expect(next.panels.isOpen('left')).toBe(false)
+  expect(next.panels.toggle('left')).toBe(true)
+  expect(next.width('left')).toBe(300)
+  expect(setup(store).panels.isOpen('left')).toBe(true)
+})
+
+test('in a narrow window a closed panel leaves its room to the other one', () => {
+  const { body, panels, width } = setup(memory({ [PANELS_KEY]: JSON.stringify({ left: 300, right: 400 }) }))
+  Object.defineProperty(body, 'clientWidth', { configurable: true, get: () => 800 })
+  panels.toggle('left')
   expect(width('right')).toBe(400)
 })

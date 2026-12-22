@@ -350,3 +350,25 @@ test('shift+click selects bars, a plain click drops the selection, a right click
   clickTab(root, beatOf(1).x, beatOf(1).y)
   expect(pos(root)).toBe('bar 2 · beat 1 · string 1')
 })
+
+test('the side panels are closed and opened from the top bar, the keyboard and the palette', () => {
+  const { root } = mount()
+  const btn = (side: string) => root.querySelector<HTMLButtonElement>(`[data-panel-toggle="${side}"]`)!
+  const side = root.querySelector<HTMLElement>('.side')!, plugins = root.querySelector<HTMLElement>('.plugins')!
+  expect(btn('left').getAttribute('aria-expanded')).toBe('true')
+  btn('left').click()
+  expect(side.hidden).toBe(true)
+  expect(btn('left').getAttribute('aria-expanded')).toBe('false')
+  expect(btn('left').title).toBe('Show sections (Ctrl+B)')
+  press('5') // the keys still go to the song
+  expect(root.innerHTML).toContain('>5<')
+  press('b', { ctrlKey: true })
+  expect(side.hidden).toBe(false)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }))
+  expect(plugins.hidden).toBe(true)
+  btn('right').click()
+  expect(plugins.hidden).toBe(false)
+  expect(btn('right').title).toBe('Hide plugins (Ctrl+Alt+B)')
+  press('k', { ctrlKey: true })
+  expect(root.textContent).toContain('Show or hide sections')
+})

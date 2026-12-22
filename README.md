@@ -124,10 +124,11 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `Ctrl` + `S`, `Ctrl` + `Shift` + `S` | Save, save as |
 | `Ctrl` + `O` | Open |
 | `Ctrl` + `K` | Command palette |
+| `Ctrl` + `B`, `Ctrl` + `Alt` + `B` | Show or hide the sections panel, the plugins panel |
 
 On macOS, use `Cmd` where the table says `Ctrl`.
 
-The sections panel on the left and the plugins panel on the right can be resized by dragging their inner edge. Double-click the edge to reset it.
+The sections panel on the left and the plugins panel on the right can be resized by dragging their inner edge. Double-click the edge to reset it. The buttons at both ends of the top bar hide and show them.
 
 ## Build from source
 

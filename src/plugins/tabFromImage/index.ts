@@ -174,7 +174,7 @@ function mountPanel(el: HTMLElement, ctx: PluginContext, toPng: (b: Blob) => Pro
   // a pasted screenshot is taken only while the panel is open, and only when it holds an image;
   // capture on window runs before the editor's own paste (bars), which then leaves it alone
   window.addEventListener('paste', e => {
-    if (el.hidden || running) return
+    if (el.closest('[hidden]') || running) return
     const t = e.target as Element | null
     if (t?.closest?.('input, textarea, [contenteditable="true"]')) return
     const files = imagesIn(e.clipboardData)

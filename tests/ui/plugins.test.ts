@@ -38,7 +38,7 @@ test('Ctrl+K lists built-in and plugin commands and runs the chosen one', async 
   expect(titles).toContain('Export SVG')
   expect(titles).toContain('Say hi')
   const input = root.querySelector<HTMLInputElement>('.palette input')!
-  input.value = 'hi'; input.dispatchEvent(new Event('input'))
+  input.value = 'say hi'; input.dispatchEvent(new Event('input'))
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
   await flush()
   expect(ran).toBe(1)

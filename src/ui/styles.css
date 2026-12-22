@@ -22,7 +22,7 @@ body { background: var(--paper); color: var(--ink); font-family: var(--sans); }
 .app { display: flex; flex-direction: column; height: 100%; }
 .topbar { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border-bottom: 1px solid var(--ink-15); background: var(--panel); font-family: var(--mono); font-size: 13px; }
 .brand { font-weight: 500; } .brand b { color: var(--accent); font-weight: 500; }
-.file { color: var(--ink-60); } .spacer { flex: 1; }
+.file { color: var(--ink-60); white-space: nowrap; } .spacer { flex: 1; }
 .chip { white-space: nowrap; border: 1px solid var(--ink-15); border-radius: 6px; padding: 4px 9px; color: var(--ink-70); display: inline-flex; gap: 6px; align-items: center; background: none; font: inherit; }
 button.chip { cursor: pointer; } button:disabled { cursor: default; opacity: .55; }
 .chip em { font-style: normal; color: var(--ink); }
@@ -31,6 +31,12 @@ button.chip { cursor: pointer; } button:disabled { cursor: default; opacity: .55
 .btn { border: 0; border-radius: 6px; padding: 5px 11px; background: var(--ink); color: var(--paper); font: 500 13px var(--mono); }
 
 .body { --left: 180px; --right: 220px; position: relative; flex: 1; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); min-height: 0; }
+.side { grid-column: 1; } .main { grid-column: 2; } .plugins { grid-column: 3; }
+.paneltoggle { flex: none; display: inline-grid; place-items: center; width: 30px; height: 28px; border: 0; border-radius: 6px; padding: 0; background: none; color: var(--ink-60); cursor: pointer; }
+.paneltoggle:hover { background: var(--ink-10); color: var(--ink); }
+.paneltoggle svg { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.paneltoggle .mark { stroke: none; fill: currentColor; opacity: .3; }
+.paneltoggle[aria-expanded="true"] .mark { opacity: 1; }
 .resizer { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 5; cursor: col-resize; touch-action: none; outline: none; }
 .resizer[data-side="left"] { left: calc(var(--left) - 4px); }
 .resizer[data-side="right"] { right: calc(var(--right) - 4px); }

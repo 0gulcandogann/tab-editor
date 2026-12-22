@@ -15,7 +15,7 @@ import { renderTabSvg } from '../render/tabSvg'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 import { mountPalette } from './palette'
-import { mountPanels } from './panels'
+import { mountPanels, type Side } from './panels'
 import { createPluginHost, keyName } from '../plugins/host'
 import type { AiAccess, Plugin } from '../plugins/api'
 
@@ -93,6 +93,10 @@ export const UNTITLED = 'untitled.tabe'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
+/** A window with its side panel marked; the mark is filled while the panel is open. */
+const panelButton = (side: Side) => `<button class="paneltoggle" data-panel-toggle="${side}" aria-label="${side === 'left' ? 'Sections' : 'Plugins'} panel">
+        <svg viewBox="0 0 18 14" width="18" height="14" aria-hidden="true"><rect x="0.75" y="0.75" width="16.5" height="12.5" rx="3"/><rect class="mark" x="${side === 'left' ? 3.25 : 10.75}" y="3.25" width="4" height="7.5" rx="1"/></svg></button>`
+
 export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const life = new AbortController()
   const signal = life.signal
@@ -116,6 +120,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   root.innerHTML = `
   <div class="app">
     <header class="topbar">
+      ${panelButton('left')}
       <span class="brand">tab<b>.editor</b></span>
       <span class="filewrap"><button class="file" data-action="file" title="file"></button>
         <div class="file-menu" hidden>
@@ -136,6 +141,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="png">PNG image</button>
           <button data-op="print">Print… <kbd>Ctrl P</kbd></button>
         </div></span>
+      ${panelButton('right')}
     </header>
     <div class="body">
       <nav class="side"><div class="label">sections</div><div data-role="sections"></div></nav>
@@ -432,7 +438,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
       if (k === 'k') { e.preventDefault(); pending = null; palette.open(); return }
+      if (k === 'b' && !e.shiftKey) { e.preventDefault(); togglePanel('left'); return }
     }
+    if (ctrl && e.altKey && !e.shiftKey && (e.code === 'KeyB' || e.key.toLowerCase() === 'b')) { e.preventDefault(); togglePanel('right'); return }
     if (ctrl || e.altKey) {
       const id = host.commandForKey(keyName(e))
       if (id) { e.preventDefault(); pending = null; void host.runCommand(id); return }
@@ -466,8 +474,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   }, { signal })
 
   root.addEventListener('click', e => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="theme"]')
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="theme"], [data-panel-toggle]')
     if (!btn) return
+    if (btn.dataset.panelToggle) { togglePanel(btn.dataset.panelToggle as Side); return }
     if (btn.dataset.action === 'theme') {
       theme = theme === 'dark' ? 'light' : 'dark'
       applyTheme(document.documentElement, theme, localStorage)
@@ -479,7 +488,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
   root.addEventListener('mousedown', e => {
-    if ((e.target as Element).closest?.('[data-key], [data-action="theme"]')) e.preventDefault()
+    if ((e.target as Element).closest?.('[data-key], [data-action="theme"], [data-panel-toggle]')) e.preventDefault()
   }, { signal })
 
   const setTime = (num: number, den: number): boolean => {
@@ -543,7 +552,15 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   })
   signal.addEventListener('abort', unsubscribe)
   window.addEventListener('resize', render, { signal })
-  mountPanels($<HTMLElement>('.body'), { storage: localStorage, onResize: render, signal })
+  const panels = mountPanels($<HTMLElement>('.body'), { storage: localStorage, onResize: render, signal })
+  const labelPanel = (side: Side) => {
+    const btn = $<HTMLButtonElement>(`[data-panel-toggle="${side}"]`), open = panels.isOpen(side)
+    btn.setAttribute('aria-expanded', String(open))
+    btn.title = `${open ? 'Hide' : 'Show'} ${side === 'left' ? 'sections (Ctrl+B)' : 'plugins (Ctrl+Alt+B)'}`
+  }
+  function togglePanel(side: Side) { panels.toggle(side); labelPanel(side) }
+  labelPanel('left')
+  labelPanel('right')
   render()
   if (deps.notice) toast(deps.notice)
   // print: one SVG per system, so a page break never cuts through a staff
@@ -564,6 +581,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))
   host.addBuiltinCommand('app.export-png', 'Export PNG', () => exportAs('png'))
   host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'))
+  host.addBuiltinCommand('app.toggle-sections', 'Show or hide sections', () => togglePanel('left'))
+  host.addBuiltinCommand('app.toggle-plugins', 'Show or hide plugins', () => togglePanel('right'))
   if (deps.ai) { const ai = deps.ai; host.addBuiltinCommand('app.ai-settings', 'AI settings…', () => ai.openSettings()) }
 
   const cleanups: (() => void)[] = []
