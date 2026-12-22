@@ -29,7 +29,7 @@ async function setup(o: { kept?: Kept[]; ai?: (req: AiRequest, call: number) => 
   const rec = { stop: vi.fn(), discard: vi.fn(), give: (_: Blob) => {} }
   const video: VideoDeps = {
     open: o.open ?? (async () => ({ duration: 60, width: 640, height: 360, close: () => { closed++ }, thumbnail: async () => 'data:,', gray: async () => { throw new Error('unused') },
-      png: async t => ({ mime: 'image/png', data: Uint8Array.of(t % 24) }) })),
+      png: async frame => ({ mime: 'image/png', data: Uint8Array.of(frame.t % 24) }) })),
     scan: o.scan ?? (async () => o.kept ?? [k(0), k(4), k(8)]),
     canRecord: () => o.canRecord ?? true,
     record: async r => { rec.give = r.onStop; return rec },

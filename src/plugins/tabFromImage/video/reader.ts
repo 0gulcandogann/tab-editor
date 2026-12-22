@@ -1,8 +1,21 @@
-/** Reads the kept frames, four per request, one request after another. Finished requests are kept for a retry. */
+/** Reads the kept frames, up to four per request, one request after another. Finished requests are kept for a retry. */
 import type { AiAccess, AiImage } from '../../api'
 import { buildFramesPrompt, FRAMES_SCHEMA, parseFrames, type FrameAnswer } from './frames'
 
-export const PER_REQUEST = 4
+const PER_REQUEST = 4
+
+/** Which frames go together. A wide picture counts as two: a request must be done within the time limit. */
+export function batches(wide: boolean[]): number[][] {
+  const out: number[][] = []
+  let load = PER_REQUEST
+  wide.forEach((w, i) => {
+    const size = w ? 2 : 1
+    if (load + size > PER_REQUEST) { out.push([]); load = 0 }
+    out[out.length - 1]!.push(i)
+    load += size
+  })
+  return out
+}
 
 export interface Reader {
   requests: number
@@ -12,10 +25,9 @@ export interface Reader {
   reread(item: number, signal: AbortSignal): Promise<FrameAnswer[]>
 }
 
-export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[]): Reader {
+export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], wide: boolean[] = frames.map(() => false)): Reader {
   const answers: (FrameAnswer | undefined)[] = frames.map(() => undefined)
-  const batches: number[][] = []
-  for (let i = 0; i < frames.length; i += PER_REQUEST) batches.push(frames.slice(i, i + PER_REQUEST).map((_, k) => i + k))
+  const groups = batches(wide)
 
   /** the last request, which the service may still be stopping after Cancel */
   let last: Promise<unknown> = Promise.resolve()
@@ -46,13 +58,13 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[]): 
   const all = () => answers.map(a => a!)
 
   return {
-    requests: batches.length,
+    requests: groups.length,
     async run({ signal, onProgress }) {
       let done = 0
-      onProgress(done, batches.length)
-      for (const items of batches) {
+      onProgress(done, groups.length)
+      for (const items of groups) {
         if (items.some(i => !answers[i])) await ask(items, signal)
-        onProgress(++done, batches.length)
+        onProgress(++done, groups.length)
       }
       return all()
     },

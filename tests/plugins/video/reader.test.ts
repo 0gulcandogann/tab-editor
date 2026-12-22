@@ -1,5 +1,5 @@
 import type { AiAccess, AiRequest } from '../../../src/plugins/api'
-import { createReader } from '../../../src/plugins/tabFromImage/video/reader'
+import { batches, createReader } from '../../../src/plugins/tabFromImage/video/reader'
 
 /** Each image's first byte is its frame number; the fake AI echoes it as a fret. */
 function setup(n: number, act: (req: AiRequest, call: number) => Promise<unknown> | undefined = () => undefined) {
@@ -55,4 +55,11 @@ test('reread replaces one frame and leaves the others', async () => {
   await reader.run(go())
   expect(frets(await reader.reread(4, go().signal))).toEqual([0, 1, 2, 3, 14, 5])
   expect(calls.at(-1)).toEqual([4])
+})
+
+test('wide pictures hold more music, so only two go in one request', () => {
+  expect(batches([true, true, true])).toEqual([[0, 1], [2]])
+  expect(batches([false, false, true, false, false])).toEqual([[0, 1, 2], [3, 4]])
+  expect(batches([false, false, false, false, false])).toEqual([[0, 1, 2, 3], [4]])
+  expect(batches([])).toEqual([])
 })

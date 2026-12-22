@@ -227,4 +227,5 @@ svg.tab { cursor: text; }
 .tfv-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .tfv-frame { border: 1px solid var(--ink-15); border-radius: 6px; padding: 6px; font: 12px var(--mono); cursor: pointer; }
 .tfv-frame img { display: block; width: 100%; min-height: 60px; margin-bottom: 4px; background: var(--panel); }
+.tfv-frame.wide { grid-column: 1 / -1; }
 .tfv-frame:has(input:not(:checked)) img { opacity: .35; }

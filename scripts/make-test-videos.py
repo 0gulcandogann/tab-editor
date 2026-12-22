@@ -81,4 +81,19 @@ write("fill", 10, lambda t: page(strip(BARS[:2], upto=min(16, int(t * 2) + 1))))
 write("playhead", 8, playhead)
 write("behind", 8, behind)
 write("lines", 12, lines)
+
+# A 45 s portrait video whose tab never stops scrolling under a line that stands still.
+import random
+R = random.Random(7)
+LONG = [[(R.randint(1, 6), R.choice([0, 2, 3, 5, 7, 8, 10, 12])) for _ in range(8)] for _ in range(18)]
+W, H = 1080, 1920
+tape = strip(LONG); tape = tape.resize((int(tape.width * 1.9), int(tape.height * 1.9)), Image.LANCZOS)
+def short(t):
+    im = Image.new("RGB", (W, H), (60, 48, 42)); d = ImageDraw.Draw(im)
+    x = 540 + 260 * math.sin(t * 2.1); d.ellipse((x - 260, 900, x + 260, 1500), fill=(190, 140, 110))
+    d.rectangle((0, 260, W, 260 + tape.height), fill=PAPER)
+    im.paste(tape, (400 - round(t * (tape.width - 680) / 45), 260))
+    d.rectangle((400, 260, 407, 260 + tape.height), fill=(220, 60, 50)); return im
+write("long", 45, short)
+(OUT / "long.txt").write_text("\n".join(" ".join(f"{s}:{f}" for s, f in b) for b in LONG))
 print("ok", long.width)

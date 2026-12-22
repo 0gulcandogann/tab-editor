@@ -70,6 +70,7 @@ export function buildFramesPrompt(count: number): string {
     `Read the guitar tab in ${count === 1 ? 'the image' : `each of the ${count} images`} and write it out exactly in the requested JSON format.`,
     `The images are frames of one video, in order. Return exactly ${count} ${count === 1 ? 'entry' : 'entries'} in frames, one per image, and read each image on its own: when the same bar shows in two images, write it in both. Do not join them.`,
     ...HOW_TO_READ,
+    'A wide image may be put together from several moments of a scrolling tab: a small step or a change of brightness at a seam is not a bar line and not a note.',
     'Write the bars of an image in reading order: left to right, then the next line. For each bar give the position of its bar lines.',
     'When the edge of the image cuts a bar off, write the notes you can see and set cutLeft or cutRight. A picture that simply ends at a bar line does not cut it.',
     'Tab lines with no notes are not bars. If an image shows no tab (a person playing, a title), set hasTab to false. If the tab is too blurred or hidden to read, set readable to false. Both have no bars.',

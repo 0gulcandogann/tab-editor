@@ -2,10 +2,16 @@
 import type { AiImage } from '../../api'
 import { MAX_IMAGE_BYTES } from '../images'
 import { createDetector, isFuller, type Gray, type Kept } from './detect'
+import { toStrips } from './strip'
 
 export const MAX_SECONDS = 600
 const SAMPLE_WIDTH = 480
 const STEP = 0.5
+/** used when the tab moves too fast to be followed at STEP */
+const FINE_STEP = 0.2
+/** longest edge of a picture for the AI, and how far apart the strings are in it: enough to read, not more */
+const EDGE = 2000
+const STRING_GAP = 17
 
 /** Part of the picture, as fractions of its width and height. */
 export interface Region { x: number; y: number; w: number; h: number }
@@ -15,10 +21,10 @@ export interface VideoSource {
   width: number
   height: number
   gray(t: number, region: Region): Promise<Gray>
-  /** `rows` narrows the region to a part of its height */
-  png(t: number, region: Region, rows: Kept['rows']): Promise<AiImage>
+  /** the picture of a kept frame for the AI: one moment, or the strip of a scroll */
+  png(frame: Kept, region: Region): Promise<AiImage>
   /** a small JPEG as a data URL */
-  thumbnail(t: number, region: Region): Promise<string>
+  thumbnail(frame: number | Kept, region: Region): Promise<string>
   close(): void
 }
 
@@ -93,6 +99,24 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
     return { canvas, g }
   }
 
+  /** Puts the slices of a strip next to each other. */
+  const stitch = async (frame: Kept, region: Region, edge: number) => {
+    const strip = frame.strip!, r = narrow(region, frame.rows), w = r.w * width, h = r.h * height
+    const scale = Math.min(1, edge / (w * strip.width), edge / h)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w * strip.width * scale))
+    canvas.height = Math.max(1, Math.round(h * scale))
+    const g = canvas.getContext('2d')!
+    for (const s of strip.slices) await at(s.t, () => {
+      // whole pixels, so that no seam shows
+      const x = Math.round(s.x * w * scale), end = Math.round((s.x + s.to - s.from) * w * scale)
+      if (end > x) g.drawImage(video, (r.x + s.from * r.w) * width, r.y * height, (end - x) / scale, h, x, 0, end - x, canvas.height)
+    })
+    return canvas
+  }
+  const picture = (frame: Kept, region: Region, edge: number) =>
+    frame.strip ? stitch(frame, region, edge) : at(frame.t, () => draw(narrow(region, frame.rows), Infinity, edge).canvas)
+
   return {
     duration, width, height, close,
     gray: (t, region) => at(t, () => {
@@ -102,35 +126,45 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
       for (let i = 0, p = 0; i < data.length; i++, p += 4) data[i] = (px[p]! * 77 + px[p + 1]! * 150 + px[p + 2]! * 29) >> 8
       return { width: canvas.width, height: canvas.height, data }
     }),
-    png: (t, region, rows) => at(t, async () => {
-      const r = rows ? { ...region, y: region.y + rows.top * region.h, h: (rows.bottom - rows.top) * region.h } : region
-      for (const edge of [2000, 1400, 1000]) {
-        const { canvas } = draw(r, Infinity, edge)
+    png: async (frame, region) => {
+      for (const edge of [EDGE, 1400, 1000]) {
+        const canvas = await picture(frame, region, edge)
         const png = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))
         if (png && png.size <= MAX_IMAGE_BYTES) return { mime: 'image/png' as const, data: new Uint8Array(await png.arrayBuffer()) }
       }
-      throw new Error(`The picture at ${clock(t)} could not be read.`)
-    }),
-    thumbnail: (t, region) => at(t, () => draw(region, 960).canvas.toDataURL('image/jpeg', 0.8)),
+      throw new Error(`The picture at ${clock(frame.t)} could not be read.`)
+    },
+    thumbnail: async (frame, region) =>
+      (typeof frame === 'number' ? await at(frame, () => draw(region, 960).canvas) : await picture(frame, region, 960)).toDataURL('image/jpeg', 0.8),
   }
 }
 
-/** Samples the video twice a second and returns the frames where the tab changes. */
+/** The part of a region between two rows. */
+const narrow = (r: Region, rows: Kept['rows']): Region => (rows ? { ...r, y: r.y + rows.top * r.h, h: (rows.bottom - rows.top) * r.h } : r)
+
+/** Samples the video twice a second and returns the frames where the tab changes; a scroll comes as strips. */
 export async function scan(src: VideoSource, o: {
   from: number; to: number; region: Region; signal: AbortSignal; onProgress(fraction: number): void
   /** a hint for the user about the result */
   onHint?(text: string): void
 }): Promise<Kept[]> {
-  const detector = createDetector()
-  const steps = Math.max(0, Math.floor((o.to - o.from) / STEP + 1e-6))
-  for (let i = 0; i <= steps; i++) {
+  const watch = async (step: number) => {
+    const detector = createDetector()
+    const steps = Math.max(0, Math.floor((o.to - o.from) / step + 1e-6))
+    for (let i = 0; i <= steps; i++) {
+      if (o.signal.aborted) throw new Error('Cancelled.')
+      const t = o.from + i * step
+      detector.push(t, await src.gray(t, o.region))
+      o.onProgress((i + 1) / (steps + 1))
+    }
     if (o.signal.aborted) throw new Error('Cancelled.')
-    const t = o.from + i * STEP
-    detector.push(t, await src.gray(t, o.region))
-    o.onProgress((i + 1) / (steps + 1))
+    return { detector, kept: detector.finish() }
   }
-  if (o.signal.aborted) throw new Error('Cancelled.')
-  const kept = detector.finish()
+  let { detector, kept } = await watch(STEP)
+  if (detector.lost() > 0.15) {
+    const fine = await watch(FINE_STEP)
+    if (fine.detector.lost() < detector.lost()) ({ detector, kept } = fine)
+  }
   // a page that was filling in may have got its last notes between two samples
   for (const [i, k] of kept.entries()) {
     if (!k.grew || kept[i + 1]?.how === 'scroll') continue
@@ -142,5 +176,8 @@ export async function scan(src: VideoSource, o: {
     }
   }
   if (detector.restless()) o.onHint?.('The picture kept moving, so pages may be missing. Go back and draw a tighter box around the tab.')
-  return kept
+  const { gap, fixed, rows } = detector.layout()
+  const across = o.region.w * src.width
+  const scale = gap ? Math.min(1, STRING_GAP / (gap * across)) : 1
+  return toStrips(kept, { wide: EDGE / (across * scale), fixed, rows })
 }

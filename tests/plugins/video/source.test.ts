@@ -118,3 +118,13 @@ test('scan looks between samples for the fullest moment of a page that was filli
   expect(kept[0]!.t).toBeGreaterThanOrEqual(3.75)
   expect(kept[0]!.t).toBeLessThan(4)
 })
+
+test('a scroll too fast for two pictures a second is sampled more often, and comes as strips', async () => {
+  const long = strip(5, 6400), times: number[] = []
+  const src: VideoSource = { ...fakeSource(), gray: async t => { times.push(t); return gray([{ px: long, x: -Math.round(t * 380), y: 40 }]) } }
+  const kept = await scan(src, { from: 0, to: 15, region: whole, signal: new AbortController().signal, onProgress: () => {} })
+  expect(times.length).toBeGreaterThan(90)
+  const wide = kept.map(k => k.strip!.width)
+  expect(kept.reduce((sum, k, i) => sum + k.shift * wide[i]!, 0) + wide[wide.length - 1]!).toBeCloseTo(1 + 15 * 380 / 320, 0)
+  expect(kept[kept.length - 1]!.strip!.until).toBeCloseTo(15, 0)
+})

@@ -167,3 +167,36 @@ test.each([0.4, 0.5, 0.6])('a fade that lingers %s of the way adds no page', par
   expect(kept).toHaveLength(2)
   expect(kept.map(k => f(k.t))).toEqual([0, 1])
 })
+
+/** Which part of the strip the kept frames show, 0-1. */
+function covered(kept: ReturnType<typeof run>, at: (t: number) => number, end: number): number {
+  let to = 0, seen = 0
+  for (const k of kept) { const x = at(k.t); seen += Math.max(0, x + 320 - Math.max(to, x)); to = Math.max(to, x + 320) }
+  return seen / end
+}
+test.each([
+  ['nothing over it', 60, {}], ['a playhead standing still', 60, { bar: 110 }], ['a fast scroll and a playhead', 140, { bar: 110 }], ['a slow scroll and a playhead', 24, { bar: 200 }],
+])('a tab that never stops scrolling is followed to the end: %s', (_, speed, over) => {
+  const long = strip(5, speed * 20 + 400), at = (t: number) => Math.round(t * speed)
+  const kept = run(20, t => gray([{ px: long, x: -at(t), y: 40 }], over))
+  expect(covered(kept, at, at(20) + 320)).toBeGreaterThan(0.98)
+  expect(kept.slice(1).every(k => k.how === 'scroll')).toBe(true)
+  let sum = 0
+  for (const k of kept) { sum += k.shift; expect(Math.abs(sum * 320 - at(k.t))).toBeLessThan(6) }
+})
+
+test('one bad picture does not end the following', () => {
+  const long = strip(5, 2000), at = (t: number) => Math.round(t * 70)
+  const kept = run(20, t => (t === 6 || t === 13.5 ? gray([]) : gray([{ px: long, x: -at(t), y: 40 }], { bar: 110 })))
+  expect(covered(kept, at, at(20) + 320)).toBeGreaterThan(0.95)
+})
+
+test('a still playhead over a scrolling tab is reported, with the moments between kept frames', () => {
+  const long = strip(5, 1400), d = createDetector()
+  for (let t = 0; t <= 12; t += 0.5) d.push(t, gray([{ px: long, x: -Math.round(t * 70), y: 40 }], { bar: 110 }))
+  const kept = d.finish()
+  expect(d.layout().fixed.some(f => Math.abs(f - 111 / 320) < 0.02)).toBe(true)
+  expect(d.layout().gap! * 320).toBeCloseTo(10, 0)
+  for (const k of kept) for (const p of k.track ?? []) expect(Math.abs(p.at * 320 - (Math.round(p.t * 70) - Math.round(k.t * 70)))).toBeLessThan(5)
+  expect(kept.flatMap(k => k.track ?? []).length).toBeGreaterThan(10)
+})

@@ -8,7 +8,7 @@ import { AnswerError, answerToMeasures, insertDraft } from '../answer'
 import type { Kept } from './detect'
 import type { FrameAnswer } from './frames'
 import { joinFrames, pickFrames, type Joined } from './join'
-import { createReader, PER_REQUEST, type Reader } from './reader'
+import { batches, createReader, type Reader } from './reader'
 import { canRecord, record, type Recording } from './record'
 import { clock, openVideo, scan, type Region, type VideoSource } from './source'
 
@@ -32,6 +32,8 @@ export interface VideoPanel {
 const WHOLE: Region = { x: 0, y: 0, w: 1, h: 1 }
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** the time a picture shows: a moment, or the stretch of a scroll */
+const span = (k: Kept) => (k.strip ? `${clock(k.t)}–${clock(k.strip.until)}` : clock(k.t))
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 const narrow = (r: Region, rows: Kept['rows']): Region => (rows ? { ...r, y: r.y + rows.top * r.h, h: (rows.bottom - rows.top) * r.h } : r)
 
@@ -222,14 +224,14 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     const el = dialog(`
       <p class="tfv-hint">Each picture is read once. Switch off the ones without tab.</p>
       ${hint ? `<p class="tfi-problem" role="alert">${esc(hint)}</p>` : ''}
-      <div class="tfv-frames">${kept.map((k, i) => `<label class="tfv-frame"><img alt="Frame at ${clock(k.t)}"><span><input type="checkbox" data-frame="${i}" ${on[i] ? 'checked' : ''}> ${clock(k.t)}${k.sameAs !== null ? ` · same as ${clock(k.sameAs)}` : ''}</span></label>`).join('')}</div>
+      <div class="tfv-frames">${kept.map((k, i) => `<label class="tfv-frame${k.strip ? ' wide' : ''}"><img alt="Frame at ${span(k)}"><span><input type="checkbox" data-frame="${i}" ${on[i] ? 'checked' : ''}> ${span(k)}${k.sameAs !== null ? ` · same as ${clock(k.sameAs)}` : ''}</span></label>`).join('')}</div>
       <p data-role="count" role="status"></p>
       <div class="tfi-row"><button class="btn" data-v="read">Read tab</button><button class="chip" data-v="back">Back</button></div>`)
     const count = () => {
       const n = on.filter(Boolean).length
       el.querySelector('[data-role="count"]')!.textContent = n > MAX_FRAMES
         ? `${n} frames. At most ${MAX_FRAMES} frames can be read: switch some off, or go back and shorten the range.`
-        : `${many(n, 'frame')}, ${many(Math.ceil(n / PER_REQUEST), 'request')}`
+        : `${many(n, 'frame')}, ${many(batches(pickFrames(kept, on).map(k => !!k.strip)).length, 'request')}`
       el.querySelector<HTMLButtonElement>('[data-v="read"]')!.disabled = n === 0 || n > MAX_FRAMES
     }
     el.querySelector('.tfv-frames')!.addEventListener('change', e => {
@@ -238,7 +240,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       count()
     })
     const imgs = el.querySelectorAll<HTMLImageElement>('.tfv-frame img')
-    kept.forEach((k, i) => { video.thumbnail(k.t, narrow(region, k.rows)).then(u => { imgs[i]!.src = u }, () => {}) })
+    kept.forEach((k, i) => { video.thumbnail(k.strip ? k : k.t, narrow(region, k.strip ? null : k.rows)).then(u => { imgs[i]!.src = u }, () => {}) })
     count()
   }
 
@@ -258,7 +260,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   }
   const makeReader = () => {
     const video = src!, area = region
-    return createReader(ai, read.map(k => () => video.png(k.t, area, k.rows)))
+    return createReader(ai, read.map(k => () => video.png(k, area)), read.map(k => !!k.strip))
   }
 
   const run = async () => {
