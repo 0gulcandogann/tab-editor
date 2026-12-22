@@ -13,6 +13,8 @@
   &nbsp;·&nbsp;
   <a href="#tab-from-a-video">Tab from a video</a>
   &nbsp;·&nbsp;
+  <a href="#import-guitar-pro-and-text-tab">Import</a>
+  &nbsp;·&nbsp;
   <a href="#keyboard">Keyboard</a>
   &nbsp;·&nbsp;
   <a href="#build-from-source">Build from source</a>
@@ -24,7 +26,7 @@
   <img src="docs/images/screenshot-light.png" alt="tab.editor with a song in Drop D: sections on the left, notation and tab in the middle">
 </p>
 
-You type fret numbers, move with the arrow keys, and the standard notation above the tab follows along. Found a riff in a video with the tab on screen? The desktop app can [read it from the video](#tab-from-a-video) into a tab you can edit.
+You type fret numbers, move with the arrow keys, and the standard notation above the tab follows along. Found a riff in a video with the tab on screen? The desktop app can [read it from the video](#tab-from-a-video) into a tab you can edit. Already have it as a Guitar Pro file or text tab? [Import it](#import-guitar-pro-and-text-tab).
 
 There is no playback: tab.editor is for writing and editing tab, the way a text editor is for writing text.
 
@@ -39,6 +41,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Selection.** Select bars, then copy, cut, paste or delete them, or turn them into a section of their own.
 - **Undo and redo** for every change.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
+- **Import** of Guitar Pro files (3 to 8) and text tab. See [Import](#import-guitar-pro-and-text-tab).
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
 - **Light and dark themes.**
 - **Tab from a video or a screenshot** (desktop app). Record your screen, drop a video or paste a screenshot, and the tab written in it becomes a new section that you can edit. See [how it works](#tab-from-a-video).
@@ -63,6 +66,22 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 - **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
 - **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
 
+### New versions
+
+The desktop app asks GitHub once a day whether there is a newer version. If there is, a line in the top bar offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. To stop the daily check, press `Ctrl` + `K` and choose *Turn the daily check for new versions on or off*. The Linux `.deb` only tells you: get the new one from the release page.
+
+Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
+
+## Import: Guitar Pro and text tab
+
+Press `Ctrl` + `I`, choose *Import…* from the file menu, or drop a file on the window. You see the first bars before anything changes, then open it as a new song or add it to the one you are writing.
+
+- **Guitar Pro:** `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3`. A song here is one instrument, so you pick a track. Tuning, capo, rhythm, techniques, markers, repeats and endings are kept. Grace notes, a second voice, trills, tremolo picking and the whammy bar have no place here yet; the window says when something was left out.
+- **Text tab:** paste it, or open a `.txt` file. Hammer-ons, bends, slides, palm mutes, headings such as `[Chorus]` and `x2` are understood. Text tab does not say how long notes last, so the rhythm is guessed from the spacing: check it.
+- **Links** (desktop app): a page that shows tab as plain text, or a direct link to a file. Some sites, Ultimate Guitar and Songsterr among them, do not let apps read their tabs, so their links are not opened.
+
+This needs no AI and no account.
+
 ## Tab from a video
 
 For videos that show the tab on screen, such as many guitar Shorts. Open the **Tab from image or video** panel on the right; the first time, [connect it](#connecting-claude-or-chatgpt) to Claude or ChatGPT.
@@ -81,7 +100,7 @@ For videos that show the tab on screen, such as many guitar Shorts. Open the **T
   <img src="docs/images/video-found.png" width="720" alt="Two long pictures of the tab, holding it from 0:00 to 0:20">
 </p>
 
-**4. Edit.** After a minute or two the result is a new section after the one you are in. You can keep working on the song meanwhile. `Ctrl`+`Z` takes it out again. The panel names the bars it was not sure about; check those, and the rhythm, first.
+**4. Edit.** After about half a minute for a short solo the result is a new section after the one you are in. You can keep working on the song meanwhile. `Ctrl`+`Z` takes it out again. The panel names the bars it was not sure about; check those, and the rhythm, first.
 
 <p align="center">
   <img src="docs/images/video-result.png" alt="The bars read from the video, as a new section in the song">
@@ -91,7 +110,7 @@ Good to know:
 
 - It works with tab that scrolls sideways, changes page by page, fills in as it is played, or has several lines. Tab that scrolls upwards without stopping can come out with missing or doubled lines.
 - The tab has to be written on screen. Sound and the player's hands are not used.
-- A page that comes back later is read once. Its later pictures start switched off.
+- A page that comes back later is read once, and so is a video that starts over while you record. The later pictures start switched off.
 - A picture that cannot be read leaves one empty bar, and the panel says which moment it was. **Read … again** retries only that one.
 - Up to 10 minutes of video and 40 pictures at a time.
 - Screen recording has only been tried on Windows so far.
@@ -160,6 +179,7 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `Ctrl` + `Z`, `Ctrl` + `Y` | Undo, redo |
 | `Ctrl` + `S`, `Ctrl` + `Shift` + `S` | Save, save as |
 | `Ctrl` + `O` | Open |
+| `Ctrl` + `I` | Import Guitar Pro or text tab |
 | `Ctrl` + `K` | Command palette |
 | `Ctrl` + `B`, `Ctrl` + `Alt` + `B` | Show or hide the sections panel, the plugins panel |
 
@@ -201,7 +221,8 @@ The editor is written from scratch in TypeScript, with no notation or rendering 
 | `src/render` | Bar layout and SVG drawing of tab and notation, export |
 | `src/ui` | The app shell, sidebar, menus, command palette, window frame |
 | `src/plugins` | The plugin API and the built-in plugins: plain-text tab, tab from image or video |
-| `src/io` | Files, autosave and the desktop file dialogs |
+| `src/import` | Readers for text tab and Guitar Pro files |
+| `src/io` | Files, autosave, updates and the desktop file dialogs |
 | `src-tauri` | The desktop shell (Rust) |
 
 To write a plugin, see [docs/plugins.md](docs/plugins.md).
