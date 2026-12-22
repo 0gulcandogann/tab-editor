@@ -11,6 +11,7 @@ import { joinFrames, pickFrames, type Joined } from './join'
 import { batches, createReader, type Reader } from './reader'
 import { canRecord, record, type Recording } from './record'
 import { around, dragged, sidesAt, type Sides } from './frame'
+import { checkStrings } from './strings'
 import { clock, findTab, openVideo, scan, type Region, type VideoSource } from './source'
 
 export const MAX_FRAMES = 40
@@ -358,7 +359,8 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   }
   const makeReader = () => {
     const video = src!, area = region
-    return createReader(ai, read.map(k => () => video.png(k, area)), read.map(k => !!k.strip))
+    return createReader(ai, read.map(k => () => video.png(k, area)), read.map(k => !!k.strip),
+      (a, picture) => checkStrings(a, picture, a.tuning?.length ?? ctx.score.get().tuning.length).answer)
   }
 
   const run = async () => {

@@ -72,7 +72,7 @@ function spread(data: Uint8Array, w: number, h: number, rad: number, pick: (a: n
   return out
 }
 
-function look(g: Gray, known: Band[] = []): View {
+export function look(g: Gray, known: Band[] = []): View {
   const { width: w, height: h, data } = g
   const sum = new Float64Array((w + 1) * (h + 1))
   for (let y = 0; y < h; y++) for (let x = 0, row = 0; x < w; x++) {

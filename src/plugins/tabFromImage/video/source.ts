@@ -1,9 +1,9 @@
 /** Pictures out of a video, taken in the page: nothing is uploaded and no other program is needed. */
-import type { AiImage } from '../../api'
 import { MAX_IMAGE_BYTES } from '../images'
 import { createDetector, isFuller, type Gray, type Kept } from './detect'
 import { locateTab } from './locate'
 import { canPlayThrough, playThrough } from './play'
+import type { Picture } from './reader'
 import { toStrips } from './strip'
 
 export const MAX_SECONDS = 600
@@ -39,7 +39,7 @@ export interface VideoSource {
    */
   watch?(o: { from: number; to: number; step: number; region: Region; signal: AbortSignal; onFrame(t: number, gray: Gray): void }): Promise<number>
   /** the picture of a kept frame for the AI: one moment, or the strip of a scroll */
-  png(frame: Kept, region: Region): Promise<AiImage>
+  png(frame: Kept, region: Region): Promise<Picture>
   /** a small JPEG as a data URL */
   thumbnail(frame: number | Kept, region: Region): Promise<string>
   close(): void
@@ -193,7 +193,7 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
       for (const edge of [EDGE, 1400, 1000]) {
         const canvas = await stitch(frame, region, edge)
         const png = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))
-        if (png && png.size <= MAX_IMAGE_BYTES) return { mime: 'image/png' as const, data: new Uint8Array(await png.arrayBuffer()) }
+        if (png && png.size <= MAX_IMAGE_BYTES) return { mime: 'image/png' as const, data: new Uint8Array(await png.arrayBuffer()), gray: grayOf(canvas, canvas.width) }
       }
       throw new Error(`The picture at ${clock(frame.t)} could not be read.`)
     },

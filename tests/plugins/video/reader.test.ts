@@ -31,6 +31,15 @@ test('nine frames make five requests; all at the same time, the answers keep the
   expect(seen).toEqual(['0/5', '1/5', '2/5', '3/5', '4/5', '5/5'])
 })
 
+test('each answer is checked against its own picture, and the picture stays here', async () => {
+  const sent: AiRequest[] = [], pictures = [0, 1, 2].map(i => ({ width: i + 1, height: 1, data: new Uint8Array(i + 1) }))
+  const ai = { run: async (req: AiRequest) => { sent.push(req); return asText(answer(req.images.map(i => i.data[0]!))) } } as unknown as AiAccess
+  const reader = createReader(ai, pictures.map((gray, i) => async () => ({ mime: 'image/png' as const, data: Uint8Array.of(i), gray })), undefined,
+    (a, gray) => ({ ...a, bars: [...a.bars, ...Array(gray.width).fill(a.bars[0])] }))
+  expect((await reader.run(go())).map(a => a.bars.length)).toEqual([2, 3, 4])
+  expect(sent.flatMap(r => r.images.map(i => Object.keys(i)))).toEqual([['mime', 'data'], ['mime', 'data'], ['mime', 'data']])
+})
+
 test('when one request fails the others still finish, and run again sends only what is missing', async () => {
   const { reader, calls } = setup(8, (_r, call) => (call === 2 ? Promise.reject(new Error('Rate limited')) : undefined))
   await expect(reader.run(go())).rejects.toThrow('Rate limited')

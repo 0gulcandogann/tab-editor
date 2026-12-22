@@ -113,7 +113,7 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
 }
 
 /** How long a bar is, in whole notes. */
-const lengthOf = (beats: Beats) => beats.reduce((sum, b) => sum + (b.dotted ? 1.5 : 1) * (b.triplet ? 2 / 3 : 1) / Number(b.duration.slice(2)), 0)
+export const lengthOf = (beats: Beats) => beats.reduce((sum, b) => sum + (b.dotted ? 1.5 : 1) * (b.triplet ? 2 / 3 : 1) / Number(b.duration.slice(2)), 0)
 
 /** The strings the tab uses. A stray note past the song's strings is a slip; a quarter of the bars is not. */
 function stringsUsed(answers: FrameAnswer[], strings: number): number {

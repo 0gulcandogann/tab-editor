@@ -1,5 +1,6 @@
 /** Reads the kept frames, a few requests at the same time. Finished requests are kept for a retry. */
 import type { AiAccess, AiImage } from '../../api'
+import type { Gray } from './detect'
 import { buildFramesPrompt, FRAMES_SCHEMA, parseFrames, type FrameAnswer } from './frames'
 
 /** Pages in one request. The wait grows with what has to be written, so requests are small. */
@@ -26,7 +27,11 @@ export interface Reader {
   reread(item: number, signal: AbortSignal): Promise<FrameAnswer[]>
 }
 
-export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], wide: boolean[] = frames.map(() => false)): Reader {
+/** A picture for the AI, and the same in grey for checking its answer. */
+export type Picture = AiImage & { gray?: Gray }
+
+export function createReader(ai: AiAccess, frames: (() => Promise<Picture>)[], wide: boolean[] = frames.map(() => false),
+  check: (answer: FrameAnswer, picture: Gray) => FrameAnswer = a => a): Reader {
   const answers: (FrameAnswer | undefined)[] = frames.map(() => undefined)
   const groups = batches(wide)
 
@@ -42,12 +47,14 @@ export function createReader(ai: AiAccess, frames: (() => Promise<AiImage>)[], w
     })
     cancelled.catch(() => {})
     const work = (async () => {
-      const images: AiImage[] = []
+      const pictures: Picture[] = []
       for (const i of items) {
-        images.push(await frames[i]!())
+        pictures.push(await frames[i]!())
         if (signal.aborted) throw new Error('Cancelled.')
       }
-      return parseFrames(await ai.run({ prompt: buildFramesPrompt(items.length), images, schema: FRAMES_SCHEMA }, { signal }), items.length)
+      const images = pictures.map(({ mime, data }) => ({ mime, data }))
+      const got = parseFrames(await ai.run({ prompt: buildFramesPrompt(items.length), images, schema: FRAMES_SCHEMA }, { signal }), items.length)
+      return got.map((a, k) => (pictures[k]!.gray ? check(a, pictures[k]!.gray!) : a))
     })()
     const done: Promise<unknown> = work.catch(() => {}).then(() => open.delete(done))
     open.add(done)
