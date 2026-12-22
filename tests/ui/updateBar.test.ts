@@ -45,7 +45,7 @@ test('Update saves the song first, shows how far it is, and does not start twice
   const order: string[] = []
   let done: () => void = () => {}
   const a = await bar({ save: async () => { order.push('saved') }, update: { version: '9.0.0', install: async p => { order.push('install'); p(0.42); await new Promise<void>(r => { done = r }) } } })
-  await a.click('Update'); await a.click('Update')
+  await a.click('Update'); await a.b.install()
   expect(order).toEqual(['saved', 'install'])
   expect(a.el.textContent).toContain('Downloading 42 %')
   done()
@@ -81,4 +81,13 @@ test('in the app the song is autosaved before an update; without an updater ther
   await tick(); await tick(); await tick()
   expect(saved).toContain('"formatVersion": 1')
   app.destroy()
+})
+test('a version put off with Later is still known, for Settings', async () => {
+  const a = await bar()
+  await a.click('Later')
+  expect(a.el.hidden).toBe(true)
+  expect(a.b.state()).toMatchObject({ is: 'found', version: '9.0.0' })
+  // asked for by hand it is offered again
+  await a.b.checkNow()
+  expect(a.el.hidden).toBe(false)
 })

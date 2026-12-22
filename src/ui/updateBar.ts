@@ -1,69 +1,113 @@
-/** The pop-up at the bottom that offers a new version. */
+/** New versions of the app: what is known about them, and the pop-up at the bottom that offers one. */
 import { DOWNLOAD_PAGE, updateSettings, type Update, type Updater } from '../io/updates'
 
-export interface UpdateBar {
-  /** looks now, and also says when there is nothing new */
-  checkNow(): Promise<void>
-  isOn(): boolean
-  toggle(): boolean
-}
-export function mountUpdates(el: HTMLElement, deps: { updater: Updater; storage: Storage; notify(message: string): void; beforeInstall(): Promise<void>; now?(): number }): UpdateBar {
-  const settings = updateSettings(deps.storage, deps.now)
-  let busy = false
+export type UpdateState =
+  | { is: 'unknown' } | { is: 'looking' } | { is: 'newest' } | { is: 'failed'; why: string }
+  | { is: 'found'; version: string; canInstall: boolean }
+  /** `part` is 0-1, or null while the size is not known */
+  | { is: 'installing'; version: string; part: number | null }
 
-  function offer(update: Update, canInstall: boolean) {
-    el.replaceChildren()
-    const text = document.createElement('span'), title = `tab.editor ${update.version} is out`
-    text.textContent = canInstall ? title : `${title}: ${DOWNLOAD_PAGE}`
-    const progress = (part: number | null) => { el.style.setProperty('--done', `${Math.round((part ?? 0) * 100)}%`) }
-    progress(0)
-    const button = (label: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); return b }
-    const later = button(canInstall ? 'Later' : 'OK', () => { settings.later(update.version); el.hidden = true })
-    el.append(text)
-    if (canInstall) {
-      const go = button('Update', async () => {
-        if (busy) return
-        busy = go.disabled = later.disabled = true
-        el.classList.add('busy')
-        try {
-          await deps.beforeInstall()
-          text.textContent = 'Downloading…'
-          await update.install(part => { progress(part); text.textContent = part === null ? 'Downloading…' : part < 1 ? `Downloading ${Math.round(part * 100)} %` : 'Installing…' })
-        } catch (e) {
-          text.textContent = title
-          progress(0)
-          deps.notify(`The update did not work: ${e instanceof Error ? e.message : String(e)}. You can also get it from ${DOWNLOAD_PAGE}`)
-        }
-        busy = go.disabled = later.disabled = false
-        el.classList.remove('busy')
-      })
-      go.className = 'go'
-      el.append(go)
-    }
-    el.append(later)
-    el.hidden = false
-  }
-  async function look(): Promise<boolean> {
-    settings.asked()
-    const update = await deps.updater.check()
-    if (!update) return false
-    offer(update, await deps.updater.canInstall())
-    return true
-  }
-  // at start: quiet, also about having no connection
-  if (settings.isDue()) void (async () => {
+export interface Updates {
+  state(): UpdateState
+  /** when it was last looked for, or null */
+  lookedAt(): number | null
+  subscribe(fn: () => void): () => void
+  look(): Promise<void>
+  install(): Promise<void>
+  later(): void
+  isOn(): boolean
+  turn(on: boolean): void
+}
+interface Deps { updater: Updater; storage: Storage; notify(message: string): void; beforeInstall(): Promise<void>; now?(): number }
+
+export function createUpdates(deps: Deps): Updates & { start(): Promise<void>; popUp(): boolean } {
+  const settings = updateSettings(deps.storage, deps.now), fns = new Set<() => void>()
+  let state: UpdateState = { is: 'unknown' }, update: Update | null = null, popUp = false
+  const set = (s: UpdateState) => { state = s; for (const fn of [...fns]) fn() }
+
+  async function look() {
+    if (state.is === 'looking' || state.is === 'installing') return
+    set({ is: 'looking' })
     settings.asked()
     try {
-      const update = await deps.updater.check()
-      if (update && !settings.isQuiet(update.version)) offer(update, await deps.updater.canInstall())
-    } catch (e) { console.warn('update check failed', e) }
-  })()
+      update = await deps.updater.check()
+      const canInstall = update ? await deps.updater.canInstall() : false
+      set(update ? { is: 'found', version: update.version, canInstall } : { is: 'newest' })
+    } catch (e) { set({ is: 'failed', why: e instanceof Error ? e.message : String(e) }) }
+  }
   return {
-    async checkNow() {
-      if (busy) return
-      try { if (!await look()) deps.notify('This is the newest version.') } catch (e) { deps.notify(`Could not look for a new version: ${e instanceof Error ? e.message : String(e)}`) }
+    state: () => state,
+    lookedAt: () => settings.lastAsked(),
+    subscribe(fn) { fns.add(fn); return () => fns.delete(fn) },
+    look,
+    async install() {
+      if (state.is !== 'found' || !update || !state.canInstall) return
+      const found = state, { version } = state
+      popUp = true
+      set({ is: 'installing', version, part: null })
+      try {
+        await deps.beforeInstall()
+        await update.install(part => set({ is: 'installing', version, part }))
+      } catch (e) {
+        deps.notify(`The update did not work: ${e instanceof Error ? e.message : String(e)}. You can also get it from ${DOWNLOAD_PAGE}`)
+      }
+      set(found)
     },
+    later() { if (state.is === 'found') settings.later(state.version); popUp = false; set(state) },
     isOn: () => settings.isOn(),
-    toggle() { settings.turn(!settings.isOn()); return settings.isOn() },
+    turn: on => settings.turn(on),
+    /** whether the pop-up may show: not again for a version the user has put off */
+    popUp: () => popUp,
+    async start() {
+      if (!settings.isDue()) return
+      await look()
+      // at start nothing is said about having no connection
+      if (state.is === 'failed') { console.warn('update check failed', state.why); set({ is: 'unknown' }) }
+      if (state.is === 'found' && !settings.isQuiet(state.version)) { popUp = true; set(state) }
+    },
+  }
+}
+
+export interface UpdateBar extends Updates {
+  /** looks now, and also says when there is nothing new */
+  checkNow(): Promise<void>
+}
+export function mountUpdates(el: HTMLElement, deps: Deps): UpdateBar {
+  const updates = createUpdates(deps)
+  let forced = false
+  const button = (label: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', run); return b }
+  function draw() {
+    const s = updates.state()
+    el.hidden = !(s.is === 'installing' || (s.is === 'found' && (updates.popUp() || forced)))
+    el.classList.toggle('busy', s.is === 'installing')
+    if (el.hidden) return
+    const text = document.createElement('span')
+    if (s.is === 'installing') {
+      text.textContent = s.part === null ? 'Downloading…' : s.part < 1 ? `Downloading ${Math.round(s.part * 100)} %` : 'Installing…'
+      el.style.setProperty('--done', `${Math.round((s.part ?? 0) * 100)}%`)
+      el.replaceChildren(text)
+    } else if (s.is === 'found') {
+      const title = `tab.editor ${s.version} is out`
+      text.textContent = s.canInstall ? title : `${title}: ${DOWNLOAD_PAGE}`
+      const later = button(s.canInstall ? 'Later' : 'OK', () => { forced = false; updates.later() })
+      if (!s.canInstall) { el.replaceChildren(text, later); return }
+      const go = button('Update', () => { void updates.install() })
+      go.className = 'go'
+      el.replaceChildren(text, go, later)
+    }
+  }
+  updates.subscribe(draw)
+  void updates.start()
+  return {
+    ...updates,
+    async checkNow() {
+      if (updates.state().is === 'installing') return
+      forced = true
+      await updates.look()
+      const s = updates.state()
+      if (s.is === 'newest') deps.notify('This is the newest version.')
+      if (s.is === 'failed') deps.notify(`Could not look for a new version: ${s.why}`)
+      draw()
+    },
   }
 }

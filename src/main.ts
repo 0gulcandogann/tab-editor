@@ -8,6 +8,7 @@ import '@fontsource/jetbrains-mono/700.css'
 import './ui/styles.css'
 import { mountApp } from './ui/app'
 import { idbAutosave } from './io/autosave'
+import { idbHistory } from './io/history'
 import { restoreSession } from './io/restore'
 import { builtinPlugins } from './plugins'
 import { desktopPlatform, isDesktop, type DesktopPlatform } from './io/isDesktop'
@@ -18,7 +19,7 @@ const root = document.getElementById('app')
 if (root) {
   // in the desktop app the window frame goes up first, while the last session loads
   const shell = isDesktop() ? startDesktop(root, desktopPlatform()) : null
-  const autosave = idbAutosave()
+  const autosave = idbAutosave(), history = idbHistory()
   // never leave the page blank if IndexedDB hangs
   const timeout = new Promise<{ notice: string }>(resolve =>
     setTimeout(() => resolve({ notice: 'Your last session took too long to load, so a new song was started.' }), LOAD_TIMEOUT_MS))
@@ -31,7 +32,7 @@ if (root) {
     const [{ desktopFetch }, { tauriUpdater, justUpdated }] = await Promise.all([import('./io/fetchPage'), import('./io/updates')])
     const ai = desktopAi(invoke, localStorage, () => openAiSettings(document.body, { invoke, storage: localStorage }))
     const app = mountApp(frame?.content ?? root, {
-      ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
+      ...restored, autosave, history, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
       lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke), updater: await tauriUpdater(localStorage),
       desktop: { ...hooks, setTitle: title => { frame?.setTitle(title); hooks.setTitle(title) } },
     })
@@ -49,7 +50,7 @@ if (root) {
       show(e)
     }
   } else {
-    mountApp(root, { ...restored, autosave, plugins: builtinPlugins })
+    mountApp(root, { ...restored, autosave, history, plugins: builtinPlugins })
   }
 }
 

@@ -17,9 +17,11 @@ import { addTo } from '../import/song'
 import type { FetchPage } from '../io/fetchPage'
 import { openImport } from './importDialog'
 import type { Updater } from '../io/updates'
-import { mountUpdates } from './updateBar'
+import { mountUpdates, type UpdateBar } from './updateBar'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
-import { applyTheme, initialTheme, type Theme } from './theme'
+import { applyTheme, initialTheme, onSystemTheme, themeChoice, type Theme, type ThemeChoice } from './theme'
+import { createHistory, memoryHistory, type HistoryStore } from '../io/history'
+import { openSettings, type Page } from './settings'
 import { mountPalette } from './palette'
 import { mountPanels, type Side } from './panels'
 import { createPluginHost, keyName } from '../plugins/host'
@@ -73,6 +75,8 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** where earlier versions of songs are kept */
+  history?: HistoryStore
   /** finds and installs newer versions (desktop app only) */
   updater?: Updater
   /** gets a page from a link (desktop app only) */
@@ -100,6 +104,7 @@ export interface App {
 }
 
 export const UNTITLED = 'untitled.tabe'
+const NEW_TUNING = 'tab-editor.new-tuning'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
@@ -125,7 +130,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   let cursor: Cursor = initialCursor()
   let pending: PendingDigit | null = null
   let theme: Theme = initialTheme(localStorage)
-  applyTheme(document.documentElement, theme, localStorage)
+  applyTheme(document.documentElement, themeChoice(localStorage), localStorage)
 
   root.innerHTML = `
   <div class="app">
@@ -139,6 +144,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="import">Import… <kbd>Ctrl I</kbd></button>
           <button data-op="save">Save <kbd>Ctrl S</kbd></button>
           <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
+          <button data-op="history">Earlier versions…</button>
+          <button data-op="settings">Settings… <kbd>Ctrl ,</kbd></button>
         </div></span>
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
@@ -146,6 +153,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       <label class="chip" data-role="time-chip">time <select data-action="time"></select></label>
       <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K commands</button>
       <button class="chip" data-action="theme" title="toggle theme"></button>
+      <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="2.4"/><path d="M8 1.2v2M8 12.8v2M1.2 8h2M12.8 8h2M3.2 3.2l1.4 1.4M11.4 11.4l1.4 1.4M3.2 12.8l1.4-1.4M11.4 4.6l1.4-1.4"/></svg></button>
       <span class="exportwrap"><button class="btn" data-action="export">export</button>
         <div class="export-menu" hidden>
           <button data-op="svg">SVG image</button>
@@ -299,8 +307,23 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     toastTimer = setTimeout(() => el.remove(), TOAST_MS)
   }
 
+  // ---- earlier versions ----
+  const pathOf = (h?: FileRef) => (h && 'path' in h ? h.path : null)
+  const history = createHistory(deps.history ?? memoryHistory(), { storage: localStorage, newId })
+  const keep = (reason: 'edit' | 'save' | 'before', text = serializeScore(store.get())) => history.keep(text, store.get().measures.length, reason)
+  /** Puts an earlier version in place of the song, as a change that can be undone. */
+  function goBack(score: Score) {
+    keep('before')
+    pending = null
+    cursor = { ...initialCursor(), duration: cursor.duration }
+    aim = true
+    store.commit(score)
+    toast('This is the earlier version. Ctrl+Z brings the other one back.')
+  }
+
   /** Replaces the song: history, cursor and selection start over. */
   function load(score: Score, name: string, handle?: FileRef) {
+    keep('before')
     loading = true
     cursor = { ...initialCursor(), duration: cursor.duration }
     aim = true
@@ -310,6 +333,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     fileName = name
     fileHandle = handle
     dirty = false
+    const path = pathOf(handle)
+    history.opened(path, serializeScore(score))
+    if (path) keep('edit')
     render()
   }
   const mayDiscard = () => !dirty || confirmFn(`Discard unsaved changes to ${fileName}?`)
@@ -355,12 +381,14 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     fileName = r.name
     fileHandle = r.handle
     dirty = false
+    history.saved(pathOf(fileHandle))
+    keep('save')
     render()
   }
 
   function newSong() {
     if (!mayDiscard()) return
-    load(createScore(), UNTITLED)
+    load(createScore({ tuning: TUNINGS[newTuning()]! }), UNTITLED)
   }
 
   /** Text tab, a link or a Guitar Pro file, as a new song or as parts of this one. */
@@ -394,6 +422,21 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     else toast(`${f.name} cannot be opened here. Drop a Guitar Pro or text file.`)
   }, { signal })
 
+  // ---- settings ----
+  const newTuning = () => { const n = localStorage.getItem(NEW_TUNING) ?? ''; return n in TUNINGS ? n : 'Standard E' }
+  const setTheme = (choice: ThemeChoice) => { theme = applyTheme(document.documentElement, choice, localStorage); render() }
+  onSystemTheme(localStorage, () => setTheme('system'), signal)
+  let updates: UpdateBar | undefined
+  function showSettings(page?: Page) {
+    pending = null
+    openSettings(root.querySelector<HTMLElement>('.app')!, {
+      version: __APP_VERSION__, theme: () => themeChoice(localStorage), setTheme,
+      newTuning, setNewTuning: n => localStorage.setItem(NEW_TUNING, n),
+      history, restore: goBack, songName: () => fileName.replace(/\.tabe$/i, ''),
+      ...(updates ? { updates } : {}), ...(deps.ai ? { ai: deps.ai } : {}),
+    }, page)
+  }
+
   function fileOp(op: string | undefined) {
     fileMenu.hidden = true
     if (op === 'new') newSong()
@@ -401,6 +444,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     else if (op === 'import') showImport()
     else if (op === 'save') void saveFile(false)
     else if (op === 'save-as') void saveFile(true)
+    else if (op === 'history') showSettings('history')
+    else if (op === 'settings') showSettings()
   }
   fileBtn.addEventListener('click', () => { fileMenu.hidden = !fileMenu.hidden }, { signal })
   fileMenu.addEventListener('click', e => {
@@ -449,7 +494,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   // ---- autosave ----
   let warned = false
   const saveNow = debounce(() => {
-    autosave.save(serializeScore(store.get())).then(() => { warned = false }, e => {
+    const text = serializeScore(store.get())
+    keep('edit', text)
+    autosave.save(text).then(() => { warned = false }, e => {
       if (warned) return
       warned = true
       console.warn('tab.editor: autosave failed', e)
@@ -504,6 +551,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
       if (k === 'i' && !e.shiftKey) { e.preventDefault(); showImport(); return }
+      if (k === ',') { e.preventDefault(); showSettings(); return }
       if (k === 'k') { e.preventDefault(); pending = null; palette.open(); return }
       if (k === 'b' && !e.shiftKey) { e.preventDefault(); togglePanel('left'); return }
     }
@@ -541,12 +589,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   }, { signal })
 
   root.addEventListener('click', e => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="theme"], [data-panel-toggle]')
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="theme"], [data-action="settings"], [data-panel-toggle]')
     if (!btn) return
     if (btn.dataset.panelToggle) { togglePanel(btn.dataset.panelToggle as Side); return }
+    if (btn.dataset.action === 'settings') { showSettings(updates?.state().is === 'found' ? 'updates' : undefined); return }
     if (btn.dataset.action === 'theme') {
-      theme = theme === 'dark' ? 'light' : 'dark'
-      applyTheme(document.documentElement, theme, localStorage)
+      theme = applyTheme(document.documentElement, theme === 'dark' ? 'light' : 'dark', localStorage)
       render()
       return
     }
@@ -610,6 +658,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   // every score change clears the selection: its refs are indices into the old reading order
   // (keys that edit already return a collapsed cursor; this covers undo, redo and the sidebar)
+  // the song as it was opened is the first thing to come back to
+  if (deps.initial !== undefined) { history.resumed(pathOf(fileHandle), ''); keep('edit') }
   const unsubscribe = store.subscribe(() => {
     if (!loading) dirty = true
     saveNow()
@@ -644,6 +694,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.new', 'New song', newSong)
   host.addBuiltinCommand('app.open', 'Open…', openFile)
   host.addBuiltinCommand('app.import', 'Import tab or a Guitar Pro file…', () => showImport())
+  host.addBuiltinCommand('app.settings', 'Settings…', () => showSettings())
+  host.addBuiltinCommand('app.history', 'Earlier versions of this song…', () => showSettings('history'))
   host.addBuiltinCommand('app.save', 'Save', () => saveFile(false))
   host.addBuiltinCommand('app.save-as', 'Save as…', () => saveFile(true))
   host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))
@@ -652,13 +704,16 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.toggle-sections', 'Show or hide sections', () => togglePanel('left'))
   host.addBuiltinCommand('app.toggle-plugins', 'Show or hide plugins', () => togglePanel('right'))
   if (deps.updater) {
-    const updates = mountUpdates($<HTMLElement>('.update'), {
+    const bar = updates = mountUpdates($<HTMLElement>('.update'), {
       updater: deps.updater, storage: localStorage, notify: toast,
       // the new version starts with the autosaved song; when that cannot be kept, nothing is installed
-      beforeInstall: () => autosave.save(serializeScore(store.get())),
+      beforeInstall: async () => { await keep('before'); await autosave.save(serializeScore(store.get())) },
     })
-    host.addBuiltinCommand('app.check-updates', 'Check for a new version', () => updates.checkNow())
-    host.addBuiltinCommand('app.toggle-updates', 'Turn the daily check for new versions on or off', () => toast(updates.toggle() ? 'New versions are looked for once a day.' : 'New versions are no longer looked for.'))
+    const gear = $<HTMLElement>('[data-action="settings"]'), news = () => { const s = bar.state(); gear.classList.toggle('news', s.is === 'found'); gear.title = s.is === 'found' ? `${s.version} is out` : 'settings (Ctrl+,)' }
+    signal.addEventListener('abort', bar.subscribe(news))
+    news()
+    host.addBuiltinCommand('app.check-updates', 'Check for a new version', () => bar.checkNow())
+    host.addBuiltinCommand('app.toggle-updates', 'Turn the daily check for new versions on or off', () => { bar.turn(!bar.isOn()); toast(bar.isOn() ? 'New versions are looked for once a day.' : 'New versions are no longer looked for.') })
   }
   if (deps.ai) { const ai = deps.ai; host.addBuiltinCommand('app.ai-settings', 'AI settings…', () => ai.openSettings()) }
 

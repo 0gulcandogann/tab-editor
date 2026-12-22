@@ -31,6 +31,7 @@ export function updateSettings(storage: Store, now: () => number = Date.now) {
     /** at most once a day; a clock that was set back does not stop it for ever */
     isDue() { const { off, asked } = load(storage), since = now() - asked; return !off && (since >= DAY || since < 0) },
     asked: () => save({ asked: now() }),
+    lastAsked: () => load(storage).asked || null,
     later: (version: string) => save({ later: { version, at: now() } }),
     /** "Later" keeps quiet about this version for three days */
     isQuiet(version: string) { const l = load(storage).later; return l?.version === version && now() - l.at < 3 * DAY && now() >= l.at },
