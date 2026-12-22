@@ -199,11 +199,11 @@ export async function scan(src: VideoSource, o: {
       if (isFuller(best, g)) { best = g; k.t = t }
     }
   }
-  if (detector.restless()) o.onHint?.('The picture kept moving, so pages may be missing. Go back and draw a tighter box around the tab.')
+  if (detector.restless()) o.onHint?.('The picture kept moving, so pages may be missing. Go back and pull the frame closer around the tab.')
   const { gap, fixed, rows } = detector.layout()
   const seen = detector.seen(), missing: string[] = []
   if (seen.length) [o.from, ...seen, o.to].reduce((a, b) => { if (b - a >= 3) missing.push(`${clock(a)}–${clock(b)}`); return b })
-  if (missing.length) o.onHint?.(`No tab was seen at ${missing.join(', ')}. If there is tab there, go back and draw a box close around it.`)
+  if (missing.length) o.onHint?.(`No tab was seen at ${missing.join(', ')}. If there is tab there, go back and check that the frame holds it.`)
   const pixels = region.w * src.width
   const scale = gap ? Math.min(1, STRING_GAP / (gap * pixels)) : 1
   return toStrips(kept, { wide: EDGE / (pixels * scale), fixed, rows })

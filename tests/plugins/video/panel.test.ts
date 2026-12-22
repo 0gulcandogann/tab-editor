@@ -343,7 +343,41 @@ test('closing, or drawing, during the search wins over the search', async () => 
 test('a failing search leaves the dialog usable', async () => {
   const s = await setup({ locate: async () => { throw new Error('The video stopped responding at 0:05.') } })
   await s.drop('video/mp4')
+  expect(s.dlg()!.textContent).toContain('The video stopped responding at 0:05.')
   expect(s.dlg()!.textContent).toContain('Drag a box around it')
   await s.click('scan')
   expect(s.btn('read')).not.toBeNull()
+})
+
+test('after Whole picture and Focus on tab the keys stay in the dialog', async () => {
+  const s = await setup({ locate: async () => spot })
+  await s.drop('video/mp4')
+  for (const a of ['whole', 'focus']) {
+    s.btn(a)!.focus(); await s.click(a)
+    expect(s.dlg()!.contains(document.activeElement), a).toBe(true)
+  }
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle()
+  expect(s.dlg()).toBeNull()
+})
+
+test('holding an arrow key asks for few pictures, the last one for the final frame', async () => {
+  const views: { y: number }[] = []
+  const s = await setup({ locate: async () => spot, open: async () => ({ duration: 60, width: 640, height: 360, close: () => {}, gray: async () => { throw new Error('unused') }, png: async () => { throw new Error('unused') },
+    thumbnail: async (_t, r) => { views.push(r); await new Promise(d => setTimeout(d, 5)); return 'data:,' } }) })
+  await s.drop('video/mp4'); await new Promise(r => setTimeout(r, 40))
+  const before = views.length
+  for (let i = 0; i < 30; i++) document.querySelector('.tfv-mark')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+  await new Promise(r => setTimeout(r, 60))
+  expect(views.length - before).toBeLessThanOrEqual(3)
+  expect(views.at(-1)!.y).toBeGreaterThan(views[before - 1]!.y + 0.05)
+})
+
+test('changing the range during the search looks in the new range', async () => {
+  const asked: number[] = [], signals: AbortSignal[] = []
+  const s = await setup({ locate: (_v, o) => { asked.push(o.from); signals.push(o.signal); return asked.length === 1 ? new Promise(() => {}) : Promise.resolve(spot) } })
+  await s.drop('video/mp4')
+  const from = document.querySelector<HTMLInputElement>('[data-range="from"]')!
+  from.value = '20'; from.dispatchEvent(new Event('input')); from.dispatchEvent(new Event('change')); await settle()
+  expect(signals[0]!.aborted).toBe(true)
+  expect(asked).toEqual([0, 20])
 })

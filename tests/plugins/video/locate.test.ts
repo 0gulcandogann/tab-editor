@@ -24,3 +24,13 @@ test('without at least four strings there is no tab', () => {
   expect(locateTab([window({ strings: 3 }), window({ strings: 3 })])).toBeNull()
   expect(locateTab([window({ strings: 0 })])).toBeNull()
 })
+
+test('the edges of a white box around the tab are not taken for strings', () => {
+  const W = 1600, H = 900, data = new Uint8Array(W * H).fill(40)
+  for (let y = 200; y < 200 + 7 * 20; y++) for (let x = 500; x < 1100; x++) data[y * W + x] = y === 200 || y === 339 ? 150 : 250
+  for (let s = 1; s <= 6; s++) for (let x = 500; x < 1100; x++) data[(200 + s * 20) * W + x] = 120
+  const r = locateTab([{ width: W, height: H, data }])!
+  // six strings from 220 to 320, with six gaps above and five below
+  expect(r.y * 900).toBeCloseTo(220 - 6 * 20, 0)
+  expect((r.y + r.h) * 900).toBeCloseTo(320 + 5 * 20, 0)
+})

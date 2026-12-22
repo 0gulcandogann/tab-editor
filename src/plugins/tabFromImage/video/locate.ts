@@ -11,6 +11,8 @@ interface Staff { lines: Line[]; from: number; to: number; gap: number }
 const FAINT = 6
 /** Share of a line that must be there: numbers and a playhead cover the rest. */
 const DENSE = 0.65
+/** The two sides of an edge differ by more than this (0-255). */
+const EDGE = 30
 
 /** The part of the picture (0-1) with the tab, with room for signs above and below; null when there is none. */
 export function locateTab(pictures: Gray[]): { x: number; y: number; w: number; h: number } | null {
@@ -34,7 +36,8 @@ export function locateTab(pictures: Gray[]): { x: number; y: number; w: number; 
   return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H }
 }
 
-function staves({ width: w, height: h, data }: Gray): Staff[] {
+function staves(g: Gray): Staff[] {
+  const { width: w, height: h, data } = g
   const shortest = Math.max(100, w * 0.1), hole = Math.max(30, w * 0.02)
   const lines: Line[] = []
   for (let y = 3; y < h - 3; y++) for (const sign of [1, -1]) {
@@ -75,7 +78,31 @@ function staves({ width: w, height: h, data }: Gray): Staff[] {
     }
     if (best.length < 4) continue
     best.forEach(l => used.add(l))
-    out.push({ lines: best, from: Math.min(...best.map(l => l.from)), to: Math.max(...best.map(l => l.to)), gap: (best[best.length - 1]!.y - first.y) / (best.length - 1) })
+    best = withoutEdges(best, g, l => l)
+    out.push({ lines: best, from: Math.min(...best.map(l => l.from)), to: Math.max(...best.map(l => l.to)), gap: (best[best.length - 1]!.y - best[0]!.y) / (best.length - 1) })
+  }
+  return out
+}
+
+/**
+ * Drops outer lines that are really the edge of a box around the tab: the paper is as bright above a
+ * string as below it, an edge has two different sides.
+ */
+export function withoutEdges<T>(lines: T[], g: Gray, at: (line: T) => { y: number; from: number; to: number }): T[] {
+  const { width: w, height: h, data } = g
+  const edge = (line: T, gap: number) => {
+    const { y, from, to } = at(line), k = Math.max(2, Math.round(gap * 0.3)), a = Math.round(y) - k, b = Math.round(y) + k
+    if (a < 0 || b >= h) return true
+    let diff = 0
+    for (let x = from; x < to; x++) diff += data[a * w + x]! - data[b * w + x]!
+    return Math.abs(diff) / Math.max(1, to - from) > EDGE
+  }
+  const out = [...lines]
+  while (out.length > 4) {
+    const gap = (at(out[out.length - 1]!).y - at(out[0]!).y) / (out.length - 1)
+    if (edge(out[0]!, gap)) out.shift()
+    else if (edge(out[out.length - 1]!, gap)) out.pop()
+    else break
   }
   return out
 }

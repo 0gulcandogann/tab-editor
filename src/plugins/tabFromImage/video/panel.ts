@@ -157,7 +157,9 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
 
   /** the part of the picture on the stage: all of it, or the surroundings of the frame */
   let view = WHOLE
-  let looking = false, missed = false
+  let looking = false
+  /** why there is no focus */
+  let missed = ''
   /** brings the dialog's picture, frame, hint and buttons up to date */
   let show = () => {}
 
@@ -165,17 +167,22 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     const video = src!
     const el = dialog(`
       <p class="tfv-hint" data-role="hint" role="status"></p>
-      <div class="tfv-stage"><img alt="" draggable="false"><div class="tfv-mark" tabindex="0" role="group" aria-label="Frame around the tab. Arrow keys move it, Shift with arrow keys changes its size." hidden></div></div>
+      <div class="tfv-stage"><img alt="" draggable="false"><div class="tfv-mark" tabindex="0" role="application" aria-label="Frame around the tab. Arrow keys move it, Shift with arrow keys changes its size." hidden></div></div>
       <label class="tfv-range">From <input type="range" data-range="from" min="0" max="${video.duration}" step="0.1" value="${from}"><output></output></label>
       <label class="tfv-range">To <input type="range" data-range="to" min="0" max="${video.duration}" step="0.1" value="${to}"><output></output></label>
       ${text ? `<p class="tfi-problem" role="alert">${esc(text)}</p>` : ''}
-      <div class="tfi-row"><button class="btn" data-v="scan"></button><span data-role="zoom"></span></div>`)
+      <div class="tfi-row"><button class="btn" data-v="scan"></button><button class="chip" data-role="zoom"></button></div>`)
     const stage = el.querySelector<HTMLElement>('.tfv-stage')!, img = stage.querySelector('img')!, mark = stage.querySelector<HTMLElement>('.tfv-mark')!
     const part = <T extends string>(role: T) => el.querySelector<HTMLElement>(`[data-role="${role}"]`)!
-    let at = from, wanted = 0
+    let at = from, busy = false, again = false
+    /** one picture at a time; what changes meanwhile is fetched once, at the end */
     const picture = () => {
-      const mine = ++wanted
-      video.thumbnail(at, view).then(u => { if (mine === wanted) img.src = u }, () => {})
+      if (busy) { again = true; return }
+      busy = true
+      video.thumbnail(at, view).then(u => { if (!again) img.src = u }, () => {}).finally(() => {
+        busy = false
+        if (again) { again = false; if (el.isConnected && stage.isConnected) picture() }
+      })
     }
     const showMark = () => {
       mark.hidden = region === WHOLE
@@ -187,12 +194,18 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       stage.classList.toggle('focused', focused)
       stage.style.aspectRatio = String(shape)
       stage.style.maxWidth = `min(100%, ${(56 * shape).toFixed(1)}vh)`
-      part('hint').textContent = looking ? 'Looking for the tab… You can also drag a box around it.'
+      const hint = looking ? 'Looking for the tab… You can also drag a box around it.'
         : focused ? 'Focused on the tab. Only what is inside the frame is read: drag its edges if something is cut off.'
-        : missed ? 'The tab was not found by itself. Drag a box around it.'
+        : missed ? `${missed} Drag a box around it.`
         : 'Drag a box around the tab, or press Focus on tab.'
+      if (part('hint').textContent !== hint) part('hint').textContent = hint // said once by a screen reader
       const [action, label] = focused ? ['whole', 'Whole picture'] : ['focus', 'Focus on tab']
-      part('zoom').innerHTML = looking ? '' : `<button class="chip" data-v="${action}">${label}</button>`
+      const zoom = part('zoom')
+      if (looking && document.activeElement === zoom) el.focus() // the keys must stay in the dialog
+      zoom.hidden = looking
+      zoom.dataset.v = action
+      zoom.textContent = label!
+      mark.tabIndex = focused ? 0 : -1
       el.querySelector('[data-v="scan"]')!.textContent = focused ? 'Continue' : 'Find tab'
       showMark()
       picture()
@@ -201,6 +214,9 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     const times = () => { [a, b].forEach((x, i) => { x.parentElement!.querySelector('output')!.textContent = clock(i ? to : from) }) }
     a.addEventListener('input', () => { from = Math.min(+a.value, Math.max(0, to - 1)); a.value = String(from); times(); at = from; picture() })
     b.addEventListener('input', () => { to = Math.max(+b.value, Math.min(video.duration, from + 1)); b.value = String(to); times(); at = to; picture() })
+
+    // the search goes on in the range that was chosen meanwhile
+    for (const x of [a, b]) x.addEventListener('change', () => { if (looking) void focus() })
 
     /** what the pointer holds: a new box from `x`,`y`, or sides of the frame as it was */
     let hold: { x: number; y: number; sides: Sides | null; was: Region } | null = null
@@ -258,17 +274,16 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
     work?.abort()
     const ctl = work = new AbortController()
     looking = true
-    missed = false
+    missed = ''
     if (!box) { region = WHOLE; view = WHOLE }
     show()
     let spot: Region | null = null
-    // a video that fails here fails again, with its message, once Find tab is pressed
-    try { spot = await deps.locate(src!, { from, to, region: box ?? WHOLE, signal: ctl.signal }) } catch { /* not found */ }
+    try { spot = await deps.locate(src!, { from, to, region: box ?? WHOLE, signal: ctl.signal }) } catch (e) { missed = message(e) }
     if (ctl.signal.aborted || work !== ctl) return
     work = null
     looking = false
     spot ??= box
-    if (spot) { region = spot; view = around(spot) } else missed = true
+    if (spot) { region = spot; view = around(spot); missed = '' } else missed ||= 'The tab was not found by itself.'
     show()
   }
 
@@ -469,7 +484,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
       case 'record': void startRecording(); break
       case 'stop': recording?.rec.stop(); break
       case 'discard': case 'clear': case 'close': reset(); render(); break
-      case 'whole': region = WHOLE; view = WHOLE; missed = false; show(); break
+      case 'whole': region = WHOLE; view = WHOLE; missed = ''; show(); break
       case 'focus': void focus(); break
       case 'scan': void find(); break
       case 'back': setup(); break

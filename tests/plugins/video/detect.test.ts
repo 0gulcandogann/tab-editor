@@ -228,3 +228,21 @@ test('when the tab moves up on the screen, the rows still hold all of it', () =>
   expect(rows.top * 180).toBeLessThanOrEqual(1)
   expect(rows.bottom * 180).toBeGreaterThanOrEqual(70 + 54 + 45)
 })
+
+test('the edges of the paper are not strings, even at the distance of a string', () => {
+  // a white strip on a dark, moving picture; its margins are as wide as the gap between two strings
+  const long = strip(5, 1600), at = (t: number) => Math.round(t * 60), d = createDetector()
+  const pic = (t: number) => {
+    const g = gray([], { paper: (x, y) => ((x - 160 - 120 * Math.sin(t * 2.1)) ** 2 + (y - 125) ** 2 < 900 ? 190 : 50) })
+    for (let y = 0; y < 70; y++) for (let x = 0; x < 320; x++) {
+      const on = y >= 6 && y < 66 && long[y - 6]![x + at(t)]
+      g.data[(y + 30) * 320 + x] = on ? 20 : y === 0 || y === 69 ? 150 : 250
+    }
+    return g
+  }
+  for (let t = 0; t <= 18; t += 0.5) d.push(t, pic(t))
+  const kept = d.finish()
+  expect(d.layout().strings).toBe(6)
+  expect(d.lost()).toBe(0)
+  expect(covered(kept, at, at(18) + 320)).toBeGreaterThan(0.98)
+})

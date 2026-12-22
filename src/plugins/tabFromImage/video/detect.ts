@@ -6,6 +6,7 @@
  * inside the staves (groups of evenly spaced horizontal lines), so hands or a background moving
  * outside them do not matter.
  */
+import { withoutEdges } from './locate'
 import type { Strip } from './strip'
 
 export interface Gray { width: number; height: number; data: Uint8Array }
@@ -138,7 +139,7 @@ function findBands(data: Uint8Array, ink: Uint8Array, w: number, h: number, know
   }
   const faint = (y: number) => evenness(y) > 0.5
   const lines = (staves: number[][]) => staves.reduce((n, g) => n + g.length, 0)
-  const found = [runs(solid, Math.max(4, h / 30)), runs(faint, 3), runs(dashed, 3)].map(r => evenly(r, h))
+  const found = [runs(solid, Math.max(4, h / 30)), runs(faint, 3), runs(dashed, 3)].map(r => evenly(r, h).map(lines => withoutEdges(lines, { width: w, height: h, data }, y => ({ y, from: 0, to: w }))))
     .reduce((best, staves) => (lines(staves) > lines(best) ? staves : best))
   // The staves of a video stay where they are: where they were a moment ago, half the evidence is enough.
   const were = known.map(b => b.lines)
@@ -439,7 +440,7 @@ export function createDetector(): {
   /** after finish: the times at which staves were seen */
   seen(): number[]
   /** after finish: the distance between strings and the places of still things over a scroll, in widths; the staves' rows */
-  layout(): { gap: number | null; fixed: number[]; rows: Kept['rows'] }
+  layout(): { strings: number; gap: number | null; fixed: number[]; rows: Kept['rows'] }
 } {
   interface Entry { kept: Kept; view: View }
   const entries: Entry[] = []
@@ -563,10 +564,11 @@ export function createDetector(): {
     seen: () => withStaves,
     lost: () => (samples ? lost / samples : 0),
     layout: () => {
-      if (!shape) return { gap: null, fixed: [], rows: null }
+      if (!shape) return { strings: 0, gap: null, fixed: [], rows: null }
       const { w, h, bands } = shape
       const first = bands[0]!, gap = (first.lines[first.lines.length - 1]! - first.lines[0]!) / (first.lines.length - 1)
       return {
+        strings: first.lines.length,
         gap: gap / w,
         fixed: light && lit >= 6 ? oddOnes([...light].map(v => v / lit)).map(x => x / w) : [],
         // room for notation or rhythm signs above and below
