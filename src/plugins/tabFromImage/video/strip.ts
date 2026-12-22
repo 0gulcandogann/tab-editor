@@ -43,6 +43,16 @@ export function toStrips(kept: Kept[], o: StripOptions): Kept[] {
   return out
 }
 
+/** As few pictures as `most` when that can be: takes the first of `wides` (largest numbers first) that does. */
+export function toFewStrips(kept: Kept[], o: Omit<StripOptions, 'wide'>, wides: number[], most: number): Kept[] {
+  let out = kept
+  for (const wide of wides) {
+    out = toStrips(kept, { ...o, wide })
+    if (out.length <= most) break
+  }
+  return out
+}
+
 function cut(run: Kept[], o: StripOptions): Kept[] {
   let at = 0
   const starts = run.map(k => (at += k.how === 'scroll' ? k.shift : 0))

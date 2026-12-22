@@ -160,3 +160,15 @@ test('ghost, letRing, harmonic, slideIn and slideOut map to the note; slide plus
   expect(oneNote({ string: 2, fret: 5, bend: 'none', techniques: ['slideOut'] }).slide).toBe('out')
   expect(() => parse(answer({ bars: [{ beats: [beat({ notes: [{ string: 2, fret: 5, bend: 'huge' as never, techniques: [] }] })] }] }))).toThrow(AnswerError)
 })
+
+test('a bar whose text cannot be read is left empty and named; the rest of the paid answer is kept', () => {
+  const raw = { readable: true, reason: null, tuning: null, timeSignature: null, confidence: 'high', bars: [{ beats: '8:3/2 8:3/4' }, { beats: 'what?' }, { beats: '4:3/5' }] }
+  const { measures, warnings } = answerToMeasures(parseAnswer(raw), createScore())
+  expect(measures.map(m => m.voices[0]!.beats.map(b => (b.rest ? '-' : b.notes[0]!.fret)))).toEqual([[2, 4], ['-'], [5]])
+  expect(warnings.join()).toContain('Bar 2 could not be read')
+  expect(() => parseAnswer({ ...raw, bars: [{ beats: 'what?' }] })).toThrow(AnswerError)
+})
+test('an answer that says there is no tab gives its reason, whatever its bars hold', () => {
+  const raw = { readable: false, reason: 'A person playing.', tuning: null, timeSignature: null, confidence: 'low', bars: [{ beats: '' }] }
+  expect(() => answerToMeasures(parseAnswer(raw), createScore())).toThrow('A person playing.')
+})

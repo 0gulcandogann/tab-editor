@@ -31,6 +31,8 @@ export interface TabAnswer {
     }[]
   }[]
   confidence: 'high' | 'medium' | 'low'
+  /** bars whose text made no sense, from 1; they are empty here */
+  unread?: number[]
 }
 
 export const obj = (properties: Record<string, object>, nullable = false) => ({
@@ -68,6 +70,8 @@ export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 
 export const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
 type Beats = TabAnswer['bars'][number]['beats']
+/** Stands for a bar that could not be read. */
+export const EMPTY_BAR: Beats = [{ duration: '1/1', dotted: false, triplet: false, rest: true, palmMute: false, notes: [] }]
 
 /** Why a bar cannot be played as written (e.g. "has fret 30, …"), or null when it can. */
 export function barProblem(beats: Beats, strings: number): string | null {
@@ -93,13 +97,22 @@ export function parseAnswer(raw: unknown): TabAnswer {
   if (a.tuning !== null && a.tuning !== undefined && !(Array.isArray(a.tuning) && a.tuning.every(t => typeof t === 'string'))) fail()
   if (a.timeSignature !== null && a.timeSignature !== undefined && !(isObj(a.timeSignature) && isInt(a.timeSignature.num) && isInt(a.timeSignature.den))) fail()
   if (!Array.isArray(a.bars)) fail()
-  const bars = (a.bars as unknown[]).map(bar => ({ beats: (isObj(bar) && typeof bar.beats === 'string' ? parseBeats(bar.beats) : null) ?? fail() }))
+  // one bar that makes no sense costs that bar, not the whole answer
+  const unread: number[] = []
+  const bars = !a.readable ? [] : (a.bars as unknown[]).map((bar, i) => {
+    if (!isObj(bar) || typeof bar.beats !== 'string') return fail()
+    const beats = parseBeats(bar.beats)
+    if (!beats) unread.push(i + 1)
+    return { beats: beats ?? EMPTY_BAR }
+  })
+  if (bars.length && unread.length === bars.length) fail()
   return {
     readable: a.readable as boolean,
     reason: (a.reason as string | null | undefined) ?? null,
     tuning: (a.tuning as string[] | null | undefined) ?? null,
     timeSignature: (a.timeSignature as TabAnswer['timeSignature'] | undefined) ?? null,
     bars,
+    ...(unread.length ? { unread } : {}),
     confidence: a.confidence === 'high' || a.confidence === 'low' ? a.confidence : 'medium',
   }
 }
@@ -154,7 +167,7 @@ function toNote(n: TabAnswer['bars'][number]['beats'][number]['notes'][number]):
 export function answerToMeasures(a: TabAnswer, score: Score): { measures: Measure[]; tuning: number[] | null; warnings: string[] } {
   if (!a.readable) throw new AnswerError(a.reason?.trim() || 'No tab was found in the image.')
   if (a.bars.length === 0) throw new AnswerError('No bars were found in the image.')
-  const warnings: string[] = []
+  const warnings = (a.unread ?? []).map(n => `Bar ${n} could not be read and is left empty`)
   const strings = score.tuning.length
   let tuning: number[] | null = null
   if (a.tuning && a.tuning.length > 0) {

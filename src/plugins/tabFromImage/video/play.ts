@@ -60,11 +60,13 @@ function stretch(v: Frames, o: { to: number; step: number; signal: AbortSignal; 
       act()
     }
     const end = (why: 'done' | 'silent' | 'gap', at?: number) => finish(() => resolve({ last, why, at }))
-    const ended = () => end('done')
+    /** at the end; when the pictures had stopped before it, what is missing is fetched like dropped ones */
+    const done = () => (o.to - last > o.step * 1.5 ? end('gap', o.to) : end('done'))
+    const ended = () => done()
     const abort = () => finish(() => reject(new Error('Cancelled.')))
     const wait = () => { clearTimeout(timer); timer = setTimeout(() => end('silent'), SILENT_MS) }
     const next = () => { id = v.requestVideoFrameCallback!((_now, { mediaTime: t }) => {
-      if (t >= o.to) { end('done'); return }
+      if (t >= o.to) { done(); return }
       // a step and a half without a picture: something was left out
       if (t - last > o.step * 1.5) { end('gap', t); return }
       if (t - last >= o.step - 1e-3) { last = t; o.onFrame(t) }

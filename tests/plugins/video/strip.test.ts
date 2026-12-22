@@ -1,5 +1,5 @@
 import type { Kept } from '../../../src/plugins/tabFromImage/video/detect'
-import { toStrips } from '../../../src/plugins/tabFromImage/video/strip'
+import { toFewStrips, toStrips } from '../../../src/plugins/tabFromImage/video/strip'
 
 const k = (t: number, how: Kept['how'], shift = 0, o: Partial<Kept> = {}): Kept => ({ t, how, shift, rows: null, sameAs: null, ...o })
 /** a window moving `speed` widths a second for `n` frames kept 3 s apart */
@@ -53,4 +53,11 @@ test('slices keep away from a playhead', () => {
 test('a strip seen before is marked, one that goes on is not', () => {
   const again = run(6).map((x, i) => ({ ...x, t: x.t + 30, how: i ? x.how : 'page' as const, sameAs: x.t }))
   expect(toStrips([...run(6), ...again], o).map(x => x.sameAs === null)).toEqual([true, true, false, false])
+})
+
+test('a long tab gets smaller numbers rather than more pictures than can be read', () => {
+  const short = toFewStrips(run(6), { fixed: [], rows: null }, [1.25, 2], 20), long = toFewStrips(run(80), { fixed: [], rows: null }, [1.25, 2], 20)
+  expect(short[0]!.strip!.width).toBe(1.25)
+  expect(long[0]!.strip!.width).toBe(2)
+  expect(long.length).toBeLessThan(toStrips(run(80), { ...o, wide: 1.25 }).length)
 })

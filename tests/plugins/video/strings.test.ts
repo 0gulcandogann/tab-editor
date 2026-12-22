@@ -102,3 +102,19 @@ test('a tied note is not pulled to a string the picture does not confirm', () =>
     draw([TWO, ['4/2', '', '2/5', '', '3/3', '', '', ''], ['1/7', '', '1/8', '', '2/5', '', '3/2', '']]), 6)
   expect(text(r.answer)[2]).toBe('1/7 1/8 2/5 3/2')
 })
+test('a hidden number and a bend arrow on another string do not make up for each other', () => {
+  const places = ['3/9', '2/7', '4/5', '4/7', '3/7', '3/5', '4/7', '4/5'], picture = draw([places, TWO], { hide: 2 })
+  // the arrow of the bend goes up from the 7 and crosses string 1
+  for (let y = 40; y < TOP + GAP - 10; y++) for (let k = 0; k < 3; k++) picture.data[y * picture.width + 10 + 25 + STEP + 20 + k] = 20
+  const a = answer([eighths(places).replace('2/7', '2/7b(full)'), eighths(TWO)]), r = checkStrings(a, picture, 6)
+  expect(r.moved).toBe(0)
+  expect(text(r.answer)).toEqual(text(a))
+})
+test('a note is never moved further than to the next string', () => {
+  const far = ['4/3', '1/8', '5/0', '4/0', '5/3', '5/2', '3/0', '1/5']
+  expect(checkStrings(answer([eighths(far), eighths(TWO)]), draw([ONE, TWO]), 6).moved).toBe(0)
+})
+test('lines found one string off do not move a riff that goes up and down', () => {
+  const riff = ['3/5', '4/7', '3/5', '4/7', '3/5', '4/7', '3/5', '4/7'], seen = riff.map(n => `${Number(n[0]) + 1}${n.slice(1)}`)
+  expect(checkStrings(answer([1, 2, 3, 4].map(() => eighths(riff))), draw([1, 2, 3, 4].map(() => seen)), 6).moved).toBe(0)
+})

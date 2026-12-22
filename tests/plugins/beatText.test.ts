@@ -29,3 +29,16 @@ test('writing and reading give the same beats', () => {
   const text = '8:5/7 8:4/5h 8:4/7 4.:3/7vb(full)r 8m:6/0+5/2 4:r'
   expect(parseBeats(beatsText(parseBeats(text)!))).toEqual(parseBeats(text))
 })
+
+test('other clear spellings of the same thing are read too', () => {
+  const note = (t: string) => parseBeats(`8:${t}`)?.[0]!.notes[0]
+  expect(note('3/7b(full)vr')).toMatchObject({ bend: 'full', techniques: ['vibrato', 'release'] })
+  expect(note('3/7b(1 1/2)')).toMatchObject({ bend: '1 1/2' })
+  expect(note('3/7b')).toMatchObject({ bend: 'full' })
+  expect(note('5/X')).toMatchObject({ techniques: ['dead'] })
+  expect(note('5/(7)v')).toMatchObject({ fret: 7, techniques: ['ghost', 'vibrato'] })
+  expect(parseBeats('8:R, 8mt:3/2, 8t.:3/2')).toMatchObject([{ rest: true }, { triplet: true, palmMute: true }, { triplet: true, dotted: true }])
+  // a release of nothing is not clear
+  expect(note('3/7r')).toBeUndefined()
+  expect(parseBeats('8..:3/2')).toBeNull()
+})

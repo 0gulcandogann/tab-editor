@@ -81,3 +81,14 @@ test('a long picture goes alone, pages go in pairs', () => {
   expect(batches([false, false, false])).toEqual([[0, 1], [2]])
   expect(batches([])).toEqual([])
 })
+
+test('Cancel after a cancel and a retry takes effect at once', async () => {
+  const { reader } = setup(2, () => new Promise(() => {}))
+  const first = new AbortController(), a = reader.run({ ...go(), signal: first.signal })
+  setTimeout(() => first.abort(), 5)
+  await expect(a).rejects.toThrow('Cancelled.')
+  const second = new AbortController(), t = Date.now(), b = reader.run({ ...go(), signal: second.signal })
+  setTimeout(() => second.abort(), 20)
+  await expect(b).rejects.toThrow('Cancelled.')
+  expect(Date.now() - t).toBeLessThan(1000)
+})

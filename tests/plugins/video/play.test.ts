@@ -68,3 +68,13 @@ test('it is used only where the browser reports its pictures', () => {
   expect(canPlayThrough(new Player() as unknown as HTMLVideoElement)).toBe(true)
   expect(canPlayThrough({} as HTMLVideoElement)).toBe(false)
 })
+
+test('when the pictures stop but the video plays on to its end, the rest is still fetched', async () => {
+  // hidden window: no pictures from 5 on, and then either the end comes or they return past the chosen part
+  for (const o of [{ p: new Player({ drop: t => t > 5 }), to: 10 }, { p: new Player({ drop: t => t > 3 && t < 6.5 }), to: 6 }]) {
+    const { times, to } = await go(o.p, { to: o.to })
+    expect(to).toBe(o.to)
+    expect(times.at(-1)).toBe(o.to)
+    expect(Math.max(...gaps(times))).toBeLessThanOrEqual(0.76)
+  }
+})

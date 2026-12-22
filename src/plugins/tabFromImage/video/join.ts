@@ -1,5 +1,5 @@
 /** Joins the bars read from each frame into one tab. Positions decide what is the same bar, never the notes. */
-import { AnswerError, barProblem, type TabAnswer } from '../answer'
+import { AnswerError, EMPTY_BAR as EMPTY, barProblem, type TabAnswer } from '../answer'
 import type { Kept } from './detect'
 import type { FrameAnswer, FrameBar } from './frames'
 
@@ -23,7 +23,6 @@ export function pickFrames(kept: Kept[], on: boolean[]): Kept[] {
 }
 
 type Beats = FrameBar['beats']
-const EMPTY: Beats = [{ duration: '1/1', dotted: false, triplet: false, rest: true, palmMute: false, notes: [] }]
 
 interface Placed {
   beats: Beats
@@ -53,6 +52,9 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
   const range = tuning && tuning.length !== strings ? tuning.length : tuning ? strings : stringsUsed(shown, strings)
   const meter = shown.find(a => a.timeSignature)?.timeSignature ?? { num: 4, den: 4 }
   const fits = (beats: Beats) => Math.abs(lengthOf(beats) - meter.num / meter.den) < 1e-6
+  // 4/4 is only a guess when no time signature was read: then most bars must agree with it
+  const complete = shown.flatMap(a => a.bars.filter(b => b.beats.length && !b.cutLeft && !b.cutRight))
+  const known = shown.some(a => a.timeSignature) || complete.filter(b => fits(b.beats)).length * 2 > complete.length
   const all: Placed[] = []
   let run: Placed[] = [], offset = 0
   const endRun = () => { all.push(...run); run = [] }
@@ -80,7 +82,7 @@ export function joinFrames(items: { kept: Kept; answer: FrameAnswer }[], strings
       before = old
       if (old.quality > bar.quality) return
       const differ = old.quality === 2 && bar.quality === 2 && JSON.stringify(old.beats) !== JSON.stringify(bar.beats)
-      if (differ && fits(old.beats) && !fits(bar.beats)) { old.check = true; return } // the reading that fills the bar
+      if (differ && known && fits(old.beats) && !fits(bar.beats)) { old.check = true; return } // the reading that fills the bar
       if (old.quality === 1 && bar.quality === 1) {
         // two parts of one bar: keep the longer reading, remember the whole stretch
         const longer: Placed = old.right - old.left >= bar.right - bar.left ? old : bar

@@ -37,7 +37,11 @@ export function createReader(ai: AiAccess, frames: (() => Promise<Picture>)[], w
 
   /** requests which the service may still be stopping after Cancel */
   const open = new Set<Promise<unknown>>()
-  const stopped = () => Promise.race([Promise.all(open), new Promise(r => setTimeout(r, 4000))])
+  const stopped = (signal: AbortSignal) => Promise.race([Promise.all(open), new Promise<void>(r => {
+    setTimeout(r, 4000)
+    if (signal.aborted) r()
+    else signal.addEventListener('abort', () => r(), { once: true })
+  })])
 
   const ask = async (items: number[], signal: AbortSignal) => {
     const cancelled = new Promise<never>((_, reject) => {
@@ -67,7 +71,7 @@ export function createReader(ai: AiAccess, frames: (() => Promise<Picture>)[], w
   return {
     requests: groups.length,
     async run({ signal, onProgress }) {
-      await stopped()
+      await stopped(signal)
       const todo = groups.filter(items => items.some(i => !answers[i]))
       let done = groups.length - todo.length, failed = false
       let problem: unknown
@@ -88,7 +92,7 @@ export function createReader(ai: AiAccess, frames: (() => Promise<Picture>)[], w
       return all()
     },
     async reread(item, signal) {
-      await stopped()
+      await stopped(signal)
       await ask([item], signal)
       return all()
     },

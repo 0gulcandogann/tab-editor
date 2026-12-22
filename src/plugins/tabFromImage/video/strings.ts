@@ -35,8 +35,8 @@ function strokes(p: Gray, top: number, bottom: number, gap: number): Uint8Array 
   return ink
 }
 
-/** The numbers of the picture, staff by staff from left to right, or null when no staff is found. */
-export function drawnColumns(picture: Gray, strings: number): Column[] | null {
+/** The numbers of the picture, staff by staff from left to right, or null when no staff is found. `covered` gets the places where something wide lies over the tab. */
+export function drawnColumns(picture: Gray, strings: number, covered: number[] = []): Column[] | null {
   const v = look(picture), { w, h } = v
   if (!v.bands.length || v.bands.some(b => b.lines.length !== strings)) return null
   return v.bands.flatMap(band => {
@@ -45,10 +45,12 @@ export function drawnColumns(picture: Gray, strings: number): Column[] | null {
     const ink = strokes(picture, Math.ceil(first), Math.floor(last), gap)
     // bar lines and playheads run from the first string to the last
     const tall = new Uint8Array(w)
-    for (let x = 0; x < w; x++) {
+    for (let x = 0, run = 0; x < w; x++) {
       let n = 0
       for (let y = Math.ceil(first); y <= last; y++) n += ink[y * w + x]!
-      if (n > (last - first) * 0.8) for (let k = -1; k <= 1; k++) if (x + k >= 0 && x + k < w) tall[x + k] = 1
+      run = n > (last - first) * 0.8 ? run + 1 : 0
+      if (run === Math.ceil(gap * 0.2) + 1) covered.push(x) // too wide for a bar line: a playhead, which may hide a number
+      if (run) for (let k = -1; k <= 1; k++) if (x + k >= 0 && x + k < w) tall[x + k] = 1
     }
     const found: { x: number; string: number; wide: boolean }[] = []
     band.lines.forEach((l, s) => {
@@ -90,15 +92,18 @@ const TOO_NARROW = 0.6, TOO_WIDE = 0.1
 const OUT_OF_PLACE = 2.5, OUT_AT_MOST = 0.5
 /** A note is moved only when every way to match the picture without that string for it costs this much more. */
 const CLEAR = 0.5
-/** With more than this share of the notes on other strings, the lines were not found right. */
-const MOST = 0.35
+/**
+ * With more than this share of the notes on other strings, it is the lines that were not found right. The
+ * AI can shift a few bars in a row, so more is believed when at least a third of the bars are all right.
+ */
+const MOST = 0.35, MOST_WITH_GOOD_BARS = 0.65
 
 /**
  * Puts notes on the string where the picture has them. Only bars whose every moment has its place in the
  * picture, one for one, are touched.
  */
 export function checkStrings(answer: FrameAnswer, picture: Gray, strings: number): { answer: FrameAnswer; moved: number } {
-  const drawn = answer.bars.length ? drawnColumns(picture, strings) : null
+  const covered: number[] = [], drawn = answer.bars.length ? drawnColumns(picture, strings, covered) : null
   if (!drawn?.length) return { answer, moved: 0 }
   const beats = answer.bars.flatMap((b, bar) => {
     const all = lengthOf(b.beats)
@@ -142,8 +147,9 @@ export function checkStrings(answer: FrameAnswer, picture: Gray, strings: number
     else if (how === 2) i--
     else spare.push(--j)
   }
-  const matched = place.flatMap((j, i) => (j >= 0 ? [beats[i]!.notes.some(o => !drawn[j]!.notes.some(d => d.string === o.string))] : []))
-  if (matched.filter(Boolean).length > matched.length * MOST) return { answer, moved: 0 }
+  const matched = place.flatMap((j, i) => (j >= 0 ? [{ bar: beats[i]!.bar, off: beats[i]!.notes.some(o => !drawn[j]!.notes.some(d => d.string === o.string)) }] : []))
+  const off = matched.filter(p => p.off), good = new Set(matched.map(p => p.bar)).size - new Set(off.map(p => p.bar)).size
+  if (off.length > matched.length * (good * 3 >= answer.bars.length ? MOST_WITH_GOOD_BARS : MOST)) return { answer, moved: 0 }
   let moved = 0
   /** the note before, where it is now, and whether the picture has it there: a tied note rings on there */
   let last: { string: number; fret: number | null; seen: boolean } | null = null
@@ -151,6 +157,8 @@ export function checkStrings(answer: FrameAnswer, picture: Gray, strings: number
     const mine = beats.map((_, i) => i).filter(i => beats[i]!.bar === bar), at = mine.filter(i => place[i]! >= 0)
     const whole = at.length > 0 && mine.every(i => (place[i]! >= 0 ? beats[i]!.notes.length === drawn[place[i]!]!.notes.length : tied(i)))
       && !spare.some(j => j > place[at[0]!]! && j < place[at[at.length - 1]!]!)
+      // a hidden number and a mark taken for one would make up for each other
+      && !covered.some(x => x / picture.width > b.left + 0.005 && x / picture.width < b.right - 0.005)
     const next = b.beats.slice()
     for (const i of mine) {
       const { notes, at: k } = beats[i]!
@@ -169,6 +177,8 @@ export function checkStrings(answer: FrameAnswer, picture: Gray, strings: number
       if (!whole || place[i]! < 0) continue
       const there = drawn[place[i]!]!.notes.map(o => o.string).sort((x, y) => x - y)
       if (notes.every(o => there.includes(o.string)) || walk({ beat: i, strings: stringsOf(place[i]!) }).total < total + CLEAR) continue
+      const was = notes.map(o => o.string).sort((x, y) => x - y)
+      if (there.some((s, q) => Math.abs(s - was[q]!) > 1)) continue // the AI slips to the next string, not further
       put(there)
       moved++
     }

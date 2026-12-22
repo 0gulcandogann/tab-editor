@@ -191,3 +191,14 @@ test('a bar whose text cannot be read is one empty bar, not a failed answer', ()
   const r = joinFrames([{ kept: kept(0, 'start'), answer: f! }], 6)
   expect(r.unread.map(u => u.bar)).toEqual([2])
 })
+
+test('without a time signature 4/4 is only believed when most bars fit it', () => {
+  const beats = (...d: FrameBar['beats'][number]['duration'][]): FrameBar['beats'] => d.map(duration => ({ ...bar(5).beats[0]!, duration }))
+  const three = beats('1/4', '1/4', '1/4'), four = beats('1/2', '1/4', '1/4')
+  // a waltz: the reading that comes to 4/4 is the wrong one, the later one is kept as before
+  const first = frame([bar(0, { beats: three, left: 0, right: 0.3 }), bar(0, { beats: three, left: 0.3, right: 0.6 }), bar(0, { beats: four, left: 0.6, right: 0.9 })])
+  const second = frame([bar(0, { beats: three, left: 0.1, right: 0.4 }), bar(0, { beats: three, left: 0.4, right: 0.7 })])
+  const r = joinFrames([{ kept: kept(0, 'start'), answer: first }, { kept: kept(2, 'scroll', 0.5), answer: second }], 6)
+  expect(r.answer.bars.map(b => b.beats.length)).toEqual([3, 3, 3, 3])
+  expect(r.answer.bars[2]!.beats.map(b => b.duration)).toEqual(['1/4', '1/4', '1/4'])
+})

@@ -4,16 +4,16 @@ import { createDetector, isFuller, type Gray, type Kept } from './detect'
 import { locateTab } from './locate'
 import { canPlayThrough, playThrough } from './play'
 import type { Picture } from './reader'
-import { toStrips } from './strip'
+import { toFewStrips } from './strip'
 
 export const MAX_SECONDS = 600
 const SAMPLE_WIDTH = 480
 /** how the tab is looked for: this many full-size pictures, spread over the video */
 const LOOKS = 6
 const LOOK_WIDTH = 2560
-/** Pictures up to this size, of a part up to this long, are kept while playing, so that the strips need no seeking. */
+/** Pictures up to this size are kept while playing, until they take this many bytes together, so that the strips need no seeking. */
 const KEEP_PIXELS = 900_000
-const KEEP_SECONDS = 240
+const KEEP_BYTES = 250_000_000
 const STEP = 0.5
 /** used when the tab moves too fast to be followed at STEP */
 const FINE_STEP = 0.2
@@ -23,6 +23,8 @@ const FINE_STEP = 0.2
  */
 const EDGE = 2000
 const STRING_GAP = 25
+/** For a long tab the numbers get smaller, down to this, so that it stays at about this many pictures. */
+const SMALLEST_GAP = 17, MANY = 20
 
 /** Part of the picture, as fractions of its width and height. */
 export interface Region { x: number; y: number; w: number; h: number }
@@ -170,14 +172,15 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
   const watch: NonNullable<VideoSource['watch']> = o => {
     const job = queue.then(() => {
       if (!open) throw new Error('Cancelled.')
-      const keep = o.region.w * width * o.region.h * height <= KEEP_PIXELS && o.to - o.from <= KEEP_SECONDS
+      const keep = o.region.w * width * o.region.h * height <= KEEP_PIXELS
+      let bytes = 0
       const mine = kept = { region: o.region, at: new Map<number, Promise<Blob | null>>() }
       return playThrough(video, { from: o.from, to: o.to, step: o.step, signal: o.signal, seek, onFrame: t => {
         if (!open) return
         // the video plays on while this runs: the kept picture and the measured one must be the same
         // moment, so both come from one drawing
-        const { canvas } = draw(o.region, keep ? Infinity : SAMPLE_WIDTH * 2)
-        if (keep) mine.at.set(t, new Promise(done => canvas.toBlob(done, 'image/png')))
+        const full = keep && bytes < KEEP_BYTES, { canvas } = draw(o.region, full ? Infinity : SAMPLE_WIDTH * 2)
+        if (full) mine.at.set(t, new Promise(done => canvas.toBlob(b => { bytes += b?.size ?? 0; done(b) }, 'image/png')))
         o.onFrame(t, grayOf(canvas, SAMPLE_WIDTH))
       } })
     })
@@ -266,6 +269,6 @@ export async function scan(src: VideoSource, o: {
   if (seen.length) [o.from, ...seen, o.to].reduce((a, b) => { if (b - a >= 3) missing.push(`${clock(a)}–${clock(b)}`); return b })
   if (missing.length) o.onHint?.(`No tab was seen at ${missing.join(', ')}. If there is tab there, go back and check that the frame holds it.`)
   const pixels = region.w * src.width
-  const scale = gap ? Math.min(1, STRING_GAP / (gap * pixels)) : 1
-  return toStrips(kept, { wide: EDGE / (pixels * scale), fixed, rows })
+  const wides = [STRING_GAP, 21, SMALLEST_GAP].map(want => EDGE / (pixels * (gap ? Math.min(1, want / (gap * pixels)) : 1)))
+  return toFewStrips(kept, { fixed, rows }, wides, MANY)
 }
