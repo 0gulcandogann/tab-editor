@@ -28,6 +28,7 @@ export function openAiSettings(root: HTMLElement, deps: { invoke: Invoke; storag
         <label><input type="radio" name="mode" value="api"> An API key</label>
       </fieldset>
       <p class="ai-line" data-role="cli-status"></p>
+      <p class="ai-note" data-role="codex-warning" hidden>Codex can take about two minutes for each picture. Some ChatGPT plans offer only small models in Codex, and those often misread tab: check the frets against the video. In our tests Claude read the same pictures faster and without mistakes.</p>
       <div data-role="api" hidden>
         <p class="ai-line" data-role="key-status"></p>
         <div class="ai-row">
@@ -62,6 +63,7 @@ export function openAiSettings(root: HTMLElement, deps: { invoke: Invoke; storag
     modelField.value = s.model ?? ''
     const cli = $<HTMLElement>('[data-role="cli-status"]')
     cli.hidden = api
+    $<HTMLElement>('[data-role="codex-warning"]').hidden = api || s.provider !== 'openai'
     if (raw) {
       const version = s.provider === 'claude' ? raw.claudeCli : raw.codexCli
       const tool = s.provider === 'claude' ? 'Claude Code' : 'Codex'

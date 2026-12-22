@@ -78,3 +78,15 @@ test('a failed test shows the message; Close and Escape close the dialog', async
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   expect(document.querySelector('.ai-settings')).toBeNull()
 })
+
+test('ChatGPT through Codex comes with a warning; Claude and API keys do not', async () => {
+  const { dlg } = setup({ codexCli: 'codex-cli 0.179.0', codexSignedIn: true })
+  await flush()
+  const warning = () => dlg().querySelector<HTMLElement>('[data-role="codex-warning"]')!
+  expect(warning().hidden).toBe(true)
+  pick(dlg(), 'provider', 'openai'); await flush()
+  expect(warning().hidden).toBe(false)
+  expect(warning().textContent).toContain('check the frets')
+  pick(dlg(), 'mode', 'api'); await flush()
+  expect(warning().hidden).toBe(true)
+})

@@ -21,6 +21,8 @@ use run::{run_with_timeout, RunError};
 pub const MAX_IMAGES: usize = 4;
 pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const RUN_TIMEOUT: Duration = Duration::from_secs(180);
+/// Codex thinks for about two minutes over one picture.
+const CODEX_TIMEOUT: Duration = Duration::from_secs(360);
 /// Requests at the same time: a video is read in several at once.
 const MAX_RUNNING: usize = 4;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -153,10 +155,10 @@ fn decode_images(images: &[String]) -> Result<Vec<Vec<u8>>, String> {
         .collect()
 }
 
-fn run_error(e: RunError, missing: &str, name: &str) -> String {
+fn run_error(e: RunError, missing: &str, name: &str, limit: Duration) -> String {
     match e {
         RunError::NotFound => missing.into(),
-        RunError::Timeout => format!("{name} took longer than 3 minutes and was stopped."),
+        RunError::Timeout => format!("{name} took longer than {} minutes and was stopped.", limit.as_secs() / 60),
         RunError::Cancelled => "Cancelled.".into(),
         RunError::Spawn(m) => format!("{name} could not be started: {m}"),
     }
@@ -204,7 +206,7 @@ pub async fn run_claude_cli(program: &Path, model: Option<&str>, prompt: &str, i
     let (dir, _) = workspace(images, schema)?;
     let args = cli::claude_args(&schema.to_string(), model);
     let result = match run_with_timeout(program, &args, Some(dir.path()), &claude_prompt(prompt, images.len()), RUN_TIMEOUT, cancel).await {
-        Err(e) => Err(run_error(e, CLAUDE_MISSING, "Claude Code")),
+        Err(e) => Err(run_error(e, CLAUDE_MISSING, "Claude Code", RUN_TIMEOUT)),
         // Claude Code's own message (e.g. "Not logged in") wins; stderr only when stdout says nothing
         Ok(out) => match cli::parse_claude_output(&out.stdout) {
             Err(e) if e == cli::CLAUDE_UNREADABLE && !out.stderr.trim().is_empty() => Err(format!("Claude Code failed: {}", last_lines(&out.stderr))),
@@ -221,8 +223,8 @@ async fn run_codex_cli(program: &Path, model: Option<&str>, prompt: &str, images
     }
     let (dir, paths) = workspace(images, schema)?;
     let args = cli::codex_args(dir.path(), &paths, model);
-    let result = match run_with_timeout(program, &args, Some(dir.path()), prompt, RUN_TIMEOUT, cancel).await {
-        Err(e) => Err(run_error(e, CODEX_MISSING, "Codex")),
+    let result = match run_with_timeout(program, &args, Some(dir.path()), prompt, CODEX_TIMEOUT, cancel).await {
+        Err(e) => Err(run_error(e, CODEX_MISSING, "Codex", CODEX_TIMEOUT)),
         Ok(out) => match std::fs::read_to_string(dir.path().join("answer.json")) {
             Ok(text) => cli::parse_codex_answer(&text),
             Err(_) if !out.stderr.trim().is_empty() => Err(format!("Codex failed: {}", last_lines(&out.stderr))),

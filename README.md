@@ -111,8 +111,10 @@ Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
 | Choice | What you need |
 |---|---|
 | Claude, subscription | [Claude Code](https://claude.com/claude-code) installed. Run `claude` once and sign in with your Claude account. |
-| ChatGPT, subscription | [Codex CLI](https://developers.openai.com/codex) installed. Run `codex` once and sign in with your ChatGPT account. |
+| ChatGPT, subscription | [Codex CLI](https://developers.openai.com/codex) installed. Run `codex` once and sign in with your ChatGPT account. Slower, about two minutes for each picture. |
 | Claude or ChatGPT, API key | A key from the Claude Console or the OpenAI platform, pasted into AI settings. |
+
+**Claude is the better choice for now.** On a clean test video Claude Code read a long picture of tab in about 12 seconds without mistakes. Codex needed almost two minutes and still got some bars wrong: some ChatGPT plans offer only small models there. If you use it, check the frets against the video.
 
 How it handles your account and your pictures:
 

@@ -29,6 +29,8 @@ pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<St
         "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
         // the user's own Codex config (MCP servers, extra tools) stays out of this run; the sign-in is kept
         "--ignore-user-config".into(),
+        // measured: with less, its small models answer without looking closely and get the frets wrong
+        "-c".into(), "model_reasoning_effort=xhigh".into(),
         "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
     ];
     for img in images {
@@ -95,6 +97,7 @@ mod tests {
         assert_eq!(a, vec![
             "exec".to_string(), "--skip-git-repo-check".into(), "--ephemeral".into(), "--sandbox".into(), "read-only".into(),
             "--ignore-user-config".into(),
+            "-c".into(), "model_reasoning_effort=xhigh".into(),
             "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
             "-i".into(), s(&tmp.join("image-1.png")), "-i".into(), s(&tmp.join("image-2.png")),
             "-m".into(), "gpt-x".into(),
