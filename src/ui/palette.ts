@@ -1,5 +1,5 @@
 export interface PaletteDeps {
-  list(): { id: string; title: string }[]
+  list(): { id: string; title: string; keys?: string }[]
   run(id: string): void
 }
 
@@ -16,7 +16,7 @@ export function mountPalette(container: HTMLElement, deps: PaletteDeps, signal?:
   container.append(el)
   const input = el.querySelector('input')!
   const ul = el.querySelector('ul')!
-  let shown: { id: string; title: string }[] = []
+  let shown: { id: string; title: string; keys?: string }[] = []
   let at = 0
 
   function draw() {
@@ -26,11 +26,13 @@ export function mountPalette(container: HTMLElement, deps: PaletteDeps, signal?:
     ul.replaceChildren(...shown.map((c, i) => {
       const li = document.createElement('li')
       li.textContent = c.title
+      if (c.keys) { const k = document.createElement('kbd'); k.textContent = c.keys; li.append(k) }
       li.dataset.id = c.id
       li.setAttribute('role', 'option')
       if (i === at) { li.className = 'on'; li.setAttribute('aria-selected', 'true') }
       return li
     }))
+    ul.querySelector('.on')?.scrollIntoView?.({ block: 'nearest' })
     if (shown.length === 0) {
       const li = document.createElement('li')
       li.className = 'empty'

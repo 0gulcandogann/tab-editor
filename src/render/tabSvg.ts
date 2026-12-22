@@ -41,7 +41,11 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
     // TAB clef and string names
     const mid = top + lastY / 2
     ;['T', 'A', 'B'].forEach((ch, i) => (out += `<text class="t-clef" x="10" y="${mid - 14 + i * 14 + 4}" text-anchor="middle">${ch}</text>`))
-    score.tuning.forEach((midi, s) => (out += `<text class="t-string" x="30" y="${yOf(s) + 3.5}">${noteName(midi + score.capo)}</text>`))
+    score.tuning.forEach((midi, s) => {
+      const name = noteName(midi + score.capo)
+      // the letter interrupts its line, like the numbers do
+      out += `<rect class="t-bg" x="27" y="${yOf(s) - 5}" width="${name.length * 5.4 + 6}" height="10"/><text class="t-string" x="30" y="${yOf(s) + 3.5}">${name}</text>`
+    })
     const startX = sys.measures[0]?.x ?? TAB.clefWidth
     out += `<line class="t-bar" x1="${startX}" x2="${startX}" y1="${top}" y2="${top + lastY}"/>`
 

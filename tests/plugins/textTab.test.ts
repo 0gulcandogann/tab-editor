@@ -4,6 +4,8 @@ import { toTextTab } from '../../src/plugins/textTab/textTab'
 import { textTabPlugin } from '../../src/plugins/textTab'
 import { createPluginHost } from '../../src/plugins/host'
 import { createStore } from '../../src/core/store'
+import { applyEdit } from '../../src/core/edits'
+import { createScore } from '../../src/core/model'
 
 let n = 0
 const beat = (notes: Note[], extra: Partial<Beat> = {}): Beat =>
@@ -147,4 +149,12 @@ test('ghost (5), harmonic <12>, slide in /5, slide out 5\\, slide in then on /5/
   expect(cell({ string: 0, fret: 5, slideIn: true })).toBe('/5')
   expect(cell({ string: 0, fret: 5, slide: 'out' })).toBe('5\\')
   expect(cell({ string: 0, fret: 5, slideIn: true, slide: 'to-next' })).toBe('/5/')
+})
+
+test('the rows of a long section are set apart by an empty line', () => {
+  let s = createScore()
+  for (let i = 0; i < 9; i++) s = applyEdit(s, { type: 'addMeasure', sectionId: s.sections[0]!.id, at: 1, measureId: `m${i}` })
+  const body = toTextTab(s, { width: 24 }).split('[')[1]!.split('\n').slice(1), rows = body.join('\n').trimEnd().split('\n\n')
+  expect(rows.length).toBeGreaterThan(1)
+  for (const r of rows) expect(tabLines(r)).toHaveLength(6)
 })

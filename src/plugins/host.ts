@@ -14,7 +14,7 @@ export interface HostDeps {
   ai?: AiAccess
 }
 
-export interface HostCommand { id: string; title: string; plugin: string }
+export interface HostCommand { id: string; title: string; plugin: string; /** its shortcut, like Ctrl+S */ keys?: string }
 export interface HostPanel { id: string; title: string; plugin: string; mount(el: HTMLElement): (() => void) | void }
 export type HostExporter = ExporterSpec & { plugin: string }
 export type HostImporter = ImporterSpec & { plugin: string }
@@ -35,7 +35,7 @@ export interface PluginHost {
   /** runs an importer: null (and a report) if the plugin throws; FormatError naming the importer for an invalid song */
   runImporter(id: string, text: string): Promise<Score | null>
   emit(event: PluginEvent): void
-  addBuiltinCommand(id: string, title: string, run: () => void | Promise<void>): void
+  addBuiltinCommand(id: string, title: string, run: () => void | Promise<void>, keys?: string): void
 }
 
 const PLUGIN_ID = /^[a-z0-9][a-z0-9-.]*$/
@@ -190,7 +190,10 @@ export function createPluginHost(deps: HostDeps): PluginHost {
       }
       await Promise.all(runs)
     },
-    commands: () => [...commands.values()].map(({ id, title, plugin }) => ({ id, title, plugin })),
+    commands: () => [...commands.values()].map(({ id, title, plugin, keys: own }) => {
+      const k = own ?? [...keys].find(([, command]) => command === id)?.[0]
+      return { id, title, plugin, ...(k ? { keys: k } : {}) }
+    }),
     async runCommand(id) {
       const c = commands.get(id)
       if (!c) return
@@ -230,8 +233,8 @@ export function createPluginHost(deps: HostDeps): PluginHost {
         emitting = outer
       }
     },
-    addBuiltinCommand(id, title, run) {
-      commands.set(id, { id, title, plugin: 'tab.editor', run })
+    addBuiltinCommand(id, title, run, keys) {
+      commands.set(id, { id, title, plugin: 'tab.editor', run, ...(keys ? { keys } : {}) })
     },
   }
 }

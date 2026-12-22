@@ -6,6 +6,7 @@ import type { History, VersionInfo } from '../io/history'
 import { DOWNLOAD_PAGE } from '../io/updates'
 import type { AiAccess } from '../plugins/api'
 import { standaloneSvg } from '../render/exportSvg'
+import { ICONS } from './icons'
 import type { ThemeChoice } from './theme'
 import type { Updates } from './updateBar'
 
@@ -100,7 +101,10 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
       const i = el('input')
       Object.assign(i, { type: 'radio', name: 'theme', value, checked: deps.theme() === value })
       i.addEventListener('change', () => deps.setTheme(value))
-      group.append(el('label', {}, i, el('span', { text: label })))
+      const shown = el('span')
+      shown.innerHTML = ICONS[value]
+      shown.append(label)
+      group.append(el('label', {}, i, shown))
     }
     const tuning = el('select')
     tuning.append(...Object.keys(TUNINGS).map(n => { const o = el('option', { text: n }); o.value = n; return o }))

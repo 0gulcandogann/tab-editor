@@ -91,19 +91,23 @@ test('cursor stays visible after undoing an inserted beat', () => {
   expect(root.innerHTML).toContain('class="t-cur"')
 })
 
-test('toolbar and theme buttons do not take focus on mousedown (so Space cannot re-click them)', () => {
+test('toolbar and panel buttons do not take focus on mousedown (so Space cannot re-click them)', () => {
   const { root } = mount()
-  for (const sel of ['[data-key="p"]', '[data-action="theme"]']) {
+  for (const sel of ['[data-key="p"]', '[data-panel-toggle="left"]']) {
     const ev = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
     root.querySelector(sel)!.dispatchEvent(ev)
     expect(ev.defaultPrevented).toBe(true)
   }
 })
 
-test('theme toggle switches data-theme and stores it', () => {
+test('the theme choice in Settings switches data-theme and stores it', () => {
   const { root } = mount()
   expect(document.documentElement.dataset.theme).toBe('light')
-  ;(root.querySelector('[data-action="theme"]') as HTMLButtonElement).click()
+  // only in Settings, not in the top bar as well
+  expect(root.querySelector('.topbar [data-action="theme"]')).toBeNull()
+  ;(root.querySelector('[data-action="settings"]') as HTMLButtonElement).click()
+  const dark = root.querySelector<HTMLInputElement>('.seg input[value="dark"]')!
+  dark.checked = true; dark.dispatchEvent(new Event('change'))
   expect(document.documentElement.dataset.theme).toBe('dark')
   expect(localStorage.getItem('tab-editor.theme')).toBe('dark')
 })
@@ -376,7 +380,7 @@ test('the side panels are closed and opened from the top bar, the keyboard and t
 describe('the page follows the cursor', () => {
   /** jsdom has no layout: the pane is 600 high, the score starts 100 below its top and moves with the scrolling */
   function tall() {
-    const m = mount(), main = m.root.querySelector<HTMLElement>('.main')!
+    const m = mount(), main = m.root.querySelector<HTMLElement>('.scroll')!
     let top = 0
     Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = Math.max(0, v) } })
     const box = (t: number, h: number) => ({ top: t, bottom: t + h, height: h, left: 0, right: 900, width: 900, x: 0, y: t, toJSON: () => '' })
@@ -411,11 +415,27 @@ describe('the page follows the cursor', () => {
     const s = sys(n)
     expect(100 + s.y - scrolled()).toBeGreaterThanOrEqual(0)
     expect(scrolled()).toBeGreaterThan(0)
-    // scrolled away by hand: typing comes back to the cursor, a theme change does not
+    // scrolled away by hand: typing comes back to the cursor, a panel that opens does not
     main.scrollTop = 3000
-    document.querySelector<HTMLButtonElement>('[data-action="theme"]')!.click()
+    document.querySelector<HTMLButtonElement>('[data-panel-toggle="right"]')!.click()
     expect(scrolled()).toBe(3000)
     press('5')
     expect(scrolled()).toBeLessThan(1000)
   })
+})
+
+test('the toolbar shows what the note under the cursor has, and the length as the note it is', () => {
+  const { root } = mount()
+  const on = () => [...root.querySelectorAll<HTMLElement>('.tool[aria-pressed="true"]')].map(b => b.dataset.key)
+  const press = (key: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+  const length = () => root.querySelector<HTMLElement>('[data-role="duration"]')!
+  expect(on()).toEqual(['r']) // an empty bar is a rest
+  press('5'); press('p'); press('h'); press('v')
+  expect(on()).toEqual(['p', 'h', 'v'])
+  // a quarter note has a stem and no flag, an eighth has one
+  expect(length().textContent).toBe('1/4'); expect(length().querySelectorAll('.flag')).toHaveLength(0)
+  press('=') ; press('-'); press('-')
+  expect(length().textContent).toBe('1/8'); expect(length().querySelectorAll('.flag')).toHaveLength(1)
+  press('.'); expect(on()).toContain('.')
+  expect(root.querySelector<HTMLElement>('.tool[data-key="p"]')!.title).toBe('Palm mute (P)')
 })

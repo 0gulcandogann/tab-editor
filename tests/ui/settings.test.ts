@@ -31,12 +31,12 @@ test('keys in Settings do not edit the song', () => {
   key('7', {}, page('general')!); key('Backspace', {}, $('.set-page'))
   expect(frets()).toBe('-')
 })
-test('the theme is chosen, also as the system has it, and the button in the top bar still turns it over', () => {
+test('the theme is chosen here, also as the system has it, each with its picture', () => {
   const { $ } = mount(); key(',', { ctrlKey: true })
   const pick = (v: string) => { const i = $<HTMLInputElement>(`.seg input[value="${v}"]`); i.checked = true; i.dispatchEvent(new Event('change')) }
   pick('dark'); expect(document.documentElement.dataset.theme).toBe('dark')
   pick('system'); expect(document.documentElement.dataset.theme).toBe('light'); expect(localStorage.getItem('tab-editor.theme')).toBe('system')
-  $('[data-action="theme"]').click(); expect(localStorage.getItem('tab-editor.theme')).toBe('dark')
+  expect(document.querySelectorAll('.seg label svg')).toHaveLength(3)
 })
 test('new songs start in the chosen tuning, the open one stays', () => {
   const { $, app } = mount(); key(',', { ctrlKey: true })

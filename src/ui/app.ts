@@ -1,6 +1,6 @@
 import { collapse, copySelection, deleteSelectionEdits, pasteEdits, selectedRange } from '../editor/selection'
 import { createStore, type Store } from '../core/store'
-import { createScore, newId, type Measure, type Score } from '../core/model'
+import { createScore, newId, type Beat, type Duration, type Measure, type Note, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
 import { bendLabel } from '../core/edits'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
@@ -19,7 +19,8 @@ import { openImport } from './importDialog'
 import type { Updater } from '../io/updates'
 import { mountUpdates, type UpdateBar } from './updateBar'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
-import { applyTheme, initialTheme, onSystemTheme, themeChoice, type Theme, type ThemeChoice } from './theme'
+import { ICONS, noteIcon } from './icons'
+import { applyTheme, onSystemTheme, themeChoice, type ThemeChoice } from './theme'
 import { createHistory, memoryHistory, type HistoryStore } from '../io/history'
 import { openSettings, type Page } from './settings'
 import { mountPalette } from './palette'
@@ -32,23 +33,38 @@ const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7
 /** Major key names for key signatures -7..7. */
 const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
 
-const TOOLS: { key: string; label: string }[] = [
-  { key: '=', label: 'longer' },
-  { key: '-', label: 'shorter' },
-  { key: '.', label: 'dot' },
-  { key: 't', label: '3 triplet' },
-  { key: 'p', label: 'PM' },
-  { key: 'h', label: 'h/p' },
-  { key: 's', label: '/ slide' },
-  { key: 'b', label: 'b bend' },
-  { key: 'v', label: '~ vib' },
-  { key: 'x', label: 'x dead' },
-  { key: 'g', label: '( ) ghost' },
-  { key: 'i', label: 'let ring' },
-  { key: 'n', label: '‹ › harmonic' },
-  { key: 'l', label: '⌒ tie' },
-  { key: 'r', label: 'rest' },
+/** The tools, in groups: length, how notes connect and move, how a note sounds, tie and rest. */
+const TOOLS: { key: string; label: string; name: string }[][] = [
+  [
+    { key: '=', label: 'longer', name: 'Longer note' },
+    { key: '-', label: 'shorter', name: 'Shorter note' },
+    { key: '.', label: 'dot', name: 'Dotted note' },
+    { key: 't', label: '3 triplet', name: 'Triplet' },
+  ],
+  [
+    { key: 'p', label: 'PM', name: 'Palm mute' },
+    { key: 'h', label: 'h/p', name: 'Hammer-on or pull-off' },
+    { key: 's', label: '/ slide', name: 'Slide' },
+    { key: 'b', label: 'b bend', name: 'Bend: press again for another amount' },
+    { key: 'v', label: '~ vib', name: 'Vibrato' },
+  ],
+  [
+    { key: 'x', label: 'x dead', name: 'Dead note' },
+    { key: 'g', label: '( ) ghost', name: 'Ghost note' },
+    { key: 'i', label: 'let ring', name: 'Let ring' },
+    { key: 'n', label: '‹ › harmonic', name: 'Natural harmonic' },
+  ],
+  [
+    { key: 'l', label: '⌒ tie', name: 'Tie to the previous note' },
+    { key: 'r', label: 'rest', name: 'Rest' },
+  ],
 ]
+/** What the note and the beat under the cursor have, by tool. */
+const toolsOn = (note: Note | undefined, beat: Beat | undefined, d: Duration): Record<string, boolean> => ({
+  '.': d.dots > 0, t: !!d.tuplet, p: !!beat?.palmMute, r: !!beat?.rest,
+  h: !!note?.hammerPull, s: !!(note?.slide || note?.slideIn), b: !!note?.bend, v: !!note?.vibrato,
+  x: !!note?.dead, g: !!note?.ghost, i: !!note?.letRing, n: !!note?.harmonic, l: !!note?.tieFromPrev,
+})
 
 const HINTS = '<span><kbd>0-9</kbd> fret</span><span><kbd>↑</kbd><kbd>↓</kbd> string</span><span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>-</kbd><kbd>=</kbd> duration</span><span><kbd>P</kbd> palm mute</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</span>'
 
@@ -131,7 +147,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   let loading = false
   let cursor: Cursor = initialCursor()
   let pending: PendingDigit | null = null
-  let theme: Theme = initialTheme(localStorage)
   applyTheme(document.documentElement, themeChoice(localStorage), localStorage)
 
   root.innerHTML = `
@@ -142,34 +157,34 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       <span class="filewrap"><button class="file" data-action="file" title="file"></button>
         <div class="file-menu" hidden>
           <button data-op="new">New</button>
-          <button data-op="open">Open… <kbd>Ctrl O</kbd></button>
-          <button data-op="import">Import… <kbd>Ctrl I</kbd></button>
-          <button data-op="save">Save <kbd>Ctrl S</kbd></button>
-          <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
+          <button data-op="open">Open… <kbd>Ctrl+O</kbd></button>
+          <button data-op="import">Import… <kbd>Ctrl+I</kbd></button>
+          <hr>
+          <button data-op="save">Save <kbd>Ctrl+S</kbd></button>
+          <button data-op="save-as">Save as… <kbd>Ctrl+Shift+S</kbd></button>
+          <hr>
           <button data-op="history">Earlier versions…</button>
-          <button data-op="settings">Settings… <kbd>Ctrl ,</kbd></button>
+          <button data-op="settings">Settings… <kbd>Ctrl+,</kbd></button>
         </div></span>
       <span class="spacer"></span>
       <label class="chip"><span class="word">tuning</span> <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip"><span class="word">key</span> <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
       <label class="chip" data-role="time-chip"><span class="word">time</span> <select data-action="time"></select></label>
       <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K <span class="word">commands</span></button>
-      <button class="chip" data-action="theme" title="toggle theme"></button>
-      <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M1.5 5h7M12.5 5h2M1.5 11h2M7.5 11h7"/><circle cx="10.5" cy="5" r="2"/><circle cx="5.5" cy="11" r="2"/></svg></button>
+      <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings">${ICONS.settings}</button>
       <span class="exportwrap"><button class="btn" data-action="export">export</button>
         <div class="export-menu" hidden>
           <button data-op="svg">SVG image</button>
           <button data-op="png">PNG image</button>
-          <button data-op="print">Print… <kbd>Ctrl P</kbd></button>
+          <button data-op="print">Print… <kbd>Ctrl+P</kbd></button>
         </div></span>
       ${panelButton('right')}
     </header>
     <div class="body">
       <nav class="side"><div class="label">sections</div><div data-role="sections"></div></nav>
       <main class="main">
-        <div class="toolbar"><span class="tool on" data-role="duration"></span>${TOOLS.map(t => `<button class="tool" data-key="${esc(t.key)}">${esc(t.label)}</button>`).join('')}</div>
-        <div class="sechead"><b data-role="section-title"></b></div>
-        <div class="editor" data-role="editor"></div>
+        <div class="toolbar">${TOOLS.map((g, i) => `<div class="tools">${i ? '' : '<span class="tool on" data-role="duration" title="Length of the notes you write"></span>'}${g.map(t => `<button class="tool" data-key="${esc(t.key)}" title="${esc(t.name)} (${esc(t.key.toUpperCase())})">${esc(t.label)}</button>`).join('')}</div>`).join('')}</div>
+        <div class="scroll"><div class="editor" data-role="editor"></div></div>
       </main>
       <aside class="plugins">
         <div class="label">plugins</div>
@@ -184,7 +199,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const editor = $<HTMLElement>('[data-role="editor"]')
   const tuningSel = $<HTMLSelectElement>('select[data-action="tuning"]')
   const keySel = $<HTMLSelectElement>('select[data-action="key"]')
-  const themeBtn = $<HTMLButtonElement>('[data-action="theme"]')
   const timeSel = $<HTMLSelectElement>('select[data-action="time"]')
   const sidebar = mountSidebar($<HTMLElement>('[data-role="sections"]'), {
     store,
@@ -233,7 +247,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   /** the layout on screen, for mouse clicks */
   let layout: TabLayout | null = null
-  const main = $<HTMLElement>('.main')
+  const main = $<HTMLElement>('.scroll')
   /** the bar the page last followed the cursor to; `aim` asks for its line at the top */
   let shownRef = 0
   let aim = false
@@ -243,7 +257,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     if (!svg || !sys) return
     const view = main.getBoundingClientRect(), top = svg.getBoundingClientRect().top + sys.y - view.top - 16
     const under = top + 16 + systemHeight(store.get().tuning.length) + 16 - view.height
-    if ((toTop || top < 0) && sys === layout!.systems[0]) main.scrollTop = 0 // with the toolbar above it
+    if ((toTop || top < 0) && sys === layout!.systems[0]) main.scrollTop = 0
     else if (toTop || top < 0) main.scrollTop += top
     else if (under > 0) main.scrollTop += Math.min(under, top) // a line taller than the page shows from its top
   }
@@ -262,8 +276,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
     const ref = refs[cursor.ref]
     sidebar.render()
-    const section = score.sections.find(s => s.id === ref?.sectionId)
-    $<HTMLElement>('[data-role="section-title"]').textContent = section?.name ?? ''
 
     const ts = effectiveTimeSig(score, cursor.ref)
     const tsText = `${ts.num}/${ts.den}`
@@ -271,16 +283,17 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     timeSel.innerHTML = options.map(o => `<option value="${o}">${o}</option>`).join('') + '<option value="other">other…</option>'
     timeSel.value = tsText
     const d = cursor.duration
-    const curNote = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats[cursor.beat]?.notes.find(n => n.string === cursor.string)
+    const curBeat = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats[cursor.beat]
+    const curNote = curBeat?.notes.find(n => n.string === cursor.string), has = toolsOn(curNote, curBeat, d)
+    for (const b of root.querySelectorAll<HTMLElement>('.toolbar [data-key]')) if (b.dataset.key! in has) b.setAttribute('aria-pressed', String(has[b.dataset.key!]))
     $<HTMLElement>('.toolbar [data-key="b"]').textContent = curNote?.bend ? `b ${bendLabel(curNote.bend.semitones)}` : 'b bend'
-    $<HTMLElement>('[data-role="duration"]').textContent = `♪ ${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}`
+    $<HTMLElement>('[data-role=\"duration\"]').innerHTML = `${noteIcon(d.value)}<span>${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}</span>`
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
     if (tuningName) tuningSel.value = tuningName
     keySel.value = String(score.keySignature)
     const sel = selectedRange(cursor)
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
       (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
-    themeBtn.textContent = theme === 'dark' ? '☀' : '☾'
     const shown = document.createElement('span')
     shown.textContent = fileName
     fileBtn.replaceChildren(shown, dirty ? ' •' : '')
@@ -429,7 +442,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   // ---- settings ----
   const newTuning = () => { const n = localStorage.getItem(NEW_TUNING) ?? ''; return n in TUNINGS ? n : 'Standard E' }
-  const setTheme = (choice: ThemeChoice) => { theme = applyTheme(document.documentElement, choice, localStorage); render() }
+  const setTheme = (choice: ThemeChoice) => { applyTheme(document.documentElement, choice, localStorage) }
   onSystemTheme(localStorage, () => setTheme('system'), signal)
   let updates: UpdateBar | undefined
   function showSettings(page?: Page) {
@@ -594,21 +607,16 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   }, { signal })
 
   root.addEventListener('click', e => {
-    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="theme"], [data-action="settings"], [data-panel-toggle]')
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="settings"], [data-panel-toggle]')
     if (!btn) return
     if (btn.dataset.panelToggle) { togglePanel(btn.dataset.panelToggle as Side); return }
     if (btn.dataset.action === 'settings') { showSettings(updates?.state().is === 'found' ? 'updates' : undefined); return }
-    if (btn.dataset.action === 'theme') {
-      theme = applyTheme(document.documentElement, theme === 'dark' ? 'light' : 'dark', localStorage)
-      render()
-      return
-    }
     runKey({ key: btn.dataset.key!, ctrl: false, shift: false, alt: false, time: performance.now() })
   }, { signal })
 
   // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
   root.addEventListener('mousedown', e => {
-    if ((e.target as Element).closest?.('[data-key], [data-action="theme"], [data-panel-toggle]')) e.preventDefault()
+    if ((e.target as Element).closest?.('[data-key], [data-panel-toggle]')) e.preventDefault()
   }, { signal })
 
   const setTime = (num: number, den: number): boolean => {
@@ -697,17 +705,17 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   $<HTMLButtonElement>('[data-action="palette"]').addEventListener('click', () => palette.open(), { signal })
   host.addBuiltinCommand('app.new', 'New song', newSong)
-  host.addBuiltinCommand('app.open', 'Open…', openFile)
-  host.addBuiltinCommand('app.import', 'Import tab or a Guitar Pro file…', () => showImport())
-  host.addBuiltinCommand('app.settings', 'Settings…', () => showSettings())
+  host.addBuiltinCommand('app.open', 'Open…', openFile, 'Ctrl+O')
+  host.addBuiltinCommand('app.import', 'Import tab or a Guitar Pro file…', () => showImport(), 'Ctrl+I')
+  host.addBuiltinCommand('app.settings', 'Settings…', () => showSettings(), 'Ctrl+,')
   host.addBuiltinCommand('app.history', 'Earlier versions of this song…', () => showSettings('history'))
-  host.addBuiltinCommand('app.save', 'Save', () => saveFile(false))
-  host.addBuiltinCommand('app.save-as', 'Save as…', () => saveFile(true))
+  host.addBuiltinCommand('app.save', 'Save', () => saveFile(false), 'Ctrl+S')
+  host.addBuiltinCommand('app.save-as', 'Save as…', () => saveFile(true), 'Ctrl+Shift+S')
   host.addBuiltinCommand('app.export-svg', 'Export SVG', () => exportAs('svg'))
   host.addBuiltinCommand('app.export-png', 'Export PNG', () => exportAs('png'))
-  host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'))
-  host.addBuiltinCommand('app.toggle-sections', 'Show or hide sections', () => togglePanel('left'))
-  host.addBuiltinCommand('app.toggle-plugins', 'Show or hide plugins', () => togglePanel('right'))
+  host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'), 'Ctrl+P')
+  host.addBuiltinCommand('app.toggle-sections', 'Show or hide sections', () => togglePanel('left'), 'Ctrl+B')
+  host.addBuiltinCommand('app.toggle-plugins', 'Show or hide plugins', () => togglePanel('right'), 'Ctrl+Alt+B')
   if (deps.updater) {
     const bar = updates = mountUpdates($<HTMLElement>('.update'), {
       updater: deps.updater, storage: localStorage, notify: toast,
@@ -738,7 +746,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.setAttribute('aria-expanded', 'false')
-      btn.textContent = `▸ ${p.title}`
+      btn.innerHTML = ICONS.chevron
+      btn.append(p.title)
       h.append(btn)
       const body = document.createElement('div')
       body.className = 'panel-body'
@@ -748,7 +757,6 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       btn.addEventListener('click', () => {
         body.hidden = !body.hidden
         btn.setAttribute('aria-expanded', String(!body.hidden))
-        btn.textContent = `${body.hidden ? '▸' : '▾'} ${p.title}`
         if (!body.hidden && !mounted) {
           mounted = true
           const cleanup = p.mount(body)

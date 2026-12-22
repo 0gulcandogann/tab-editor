@@ -81,8 +81,10 @@ export function toTextTab(score: Score, opts: { width?: number } = {}): string {
     // wrap at barlines so that no line passes the width (a bar wider than the width gets a row of its own)
     let row: BarText[] = []
     let rowW = prefix
+    let rows = 0
     const flush = () => {
       if (!row.length) return
+      if (rows++) out.push('')
       const pm = pmLine(prefix, row)
       if (pm) out.push(pm)
       for (let s = 0; s < strings; s++) out.push(heads[s] + row.map(b => b.lines[s]).join(''))
