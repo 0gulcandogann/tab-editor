@@ -264,16 +264,32 @@ function moved(a: View, b: View, expected: number | null = null): number | null 
 }
 
 /** Whether the strokes themselves line up after the shift, not just how much ink there is where. */
-function overlays(a: View, b: View, by: number, still: Uint8Array): boolean {
-  const w = a.w, onLine = rowsOnLines([...a.bands, ...b.bands]), edge = Math.round(w * 0.03)
+const overlays = (a: View, b: View, by: number, still: Uint8Array): boolean => alignment(a, b, by, still) > 0.7
+
+/** The share of the strokes that line up after a shift. The whole tab may also have moved a little up or down. */
+function alignment(a: View, b: View, by: number, still: Uint8Array): number {
+  const w = a.w, edge = Math.round(w * 0.03)
+  const down = a.bands.length && b.bands.length ? Math.round(b.bands[0]!.lines[0]! - a.bands[0]!.lines[0]!) : 0
+  const onLine = rowsOnLines(b.bands), wasOnLine = rowsOnLines(a.bands)
   let all = 0, hit = 0
-  for (const r of regions(b.bands, b.h)) for (let y = r.top; y < r.bottom; y++) if (!onLine.has(y)) for (let x = edge; x + by < w - edge; x++) {
-    if (still[x] || still[x + by]) continue
-    const p = y * w + x + by, q = y * w + x
-    if (a.ink[p]) { all++; hit += b.near[q]! }
-    if (b.ink[q]) { all++; hit += a.near[p]! }
+  for (const r of regions(b.bands, b.h)) for (let y = r.top; y < r.bottom; y++) {
+    if (onLine.has(y) || wasOnLine.has(y - down) || y - down < 0 || y - down >= a.h) continue
+    for (let x = edge; x + by < w - edge; x++) {
+      if (still[x] || still[x + by]) continue
+      const p = (y - down) * w + x + by, q = y * w + x
+      if (a.ink[p]) { all++; hit += b.near[q]! }
+      if (b.ink[q]) { all++; hit += a.near[p]! }
+    }
   }
-  return hit > all * 0.7
+  return all ? hit / all : 0
+}
+
+/** Whether `b` cannot be what comes `by` pixels after `a`: the video was cut or starts over. */
+function jumped(a: View, b: View, by: number): boolean {
+  if (by > a.w * SCROLL_MAX) return false // too little of `a` is left to tell
+  const still = standing(a, b), near = Math.max(4, Math.round(by * 0.3))
+  for (let s = Math.max(0, by - near); s <= by + near; s++) if (alignment(a, b, s, still) > 0.5) return false
+  return true
 }
 
 type Relation = { kind: 'same' } | { kind: 'more' } | { kind: 'moved'; by: number } | { kind: 'changed'; bands: number[]; all: boolean }
@@ -530,7 +546,7 @@ export function createDetector(): {
         // The tab scrolls on, only the step from the last good picture could not be measured.
         lost++
         const gap = speed && t - speed.t <= 2 ? Math.round(speed.by * (before.t - stable.t)) : null
-        if (gap !== null && gap < view.w * 0.9) follow(before.t, before.view, gap)
+        if (gap !== null && gap < view.w * 0.9 && !jumped(stable.view, before.view, gap)) follow(before.t, before.view, gap)
         else { flushScroll(); keep(before.t, before.view, 'page') }
         follow(t, view, since.by)
         return
@@ -592,16 +608,40 @@ function markRepeats(list: { kept: Kept; view: View }[]) {
   runs.forEach((run, i) => {
     const head = run[0]!.e
     if (head.kept.how !== 'page') return
-    const first = runs.slice(0, i).find(r => r[0]!.e.kept.how !== 'line' && r[0]!.e.kept.sameAs === null && twins(r[0]!.e.view, head.view))
+    const earlier = runs.slice(0, i).filter(r => r[0]!.e.kept.how !== 'line' && r[0]!.e.kept.sameAs === null)
+    let from = 0, first = earlier.find(r => twins(r[0]!.e.view, head.view))
+    // a scrolling tab that starts over is seldom caught in the same place again
+    if (!first && run.length > 1) for (const r of earlier) if (r.length > 1 && !first) for (const f of r) {
+      const w = head.view.w, on = moved(f.e.view, head.view), back = on === null ? moved(head.view, f.e.view) : null
+      if (on === null && back === null) continue
+      const at = f.at + (on ?? -back!) / w
+      if (!along(r, head.view, at) || !along(r, run[1]!.e.view, at + run[1]!.at)) continue
+      first = r
+      from = at
+      break
+    }
     if (!first) return
     head.kept.sameAs = first[0]!.e.kept.t
     for (const { e, at } of run.slice(1)) {
-      const near = [...first].reverse().find(f => f.at <= at + 0.01)!
-      const w = e.view.w, apart = (at - near.at) * w
-      const by = apart < 4 ? 0 : moved(near.e.view, e.view, apart)
-      const past = at > first[first.length - 1]!.at + 0.03
-      if (past || by === null || (by ? Math.abs(by - apart) > 6 : !twins(near.e.view, e.view) && moved(near.e.view, e.view, apart) === null)) return
-      e.kept.sameAs = near.e.kept.t
+      const same = along(first, e.view, from + at)
+      if (!same) return
+      e.kept.sameAs = same.t
     }
   })
+}
+
+/** A round may be caught this much earlier or later than the first one, in widths: about a sample's worth of scrolling. */
+const ROUND = 0.15
+
+/** The frame of a run that shows the same as `view` does `at` from the run's start, or null. */
+function along(run: { e: { kept: Kept; view: View }; at: number }[], view: View, at: number): Kept | null {
+  // the window went on after the last kept frame
+  const last = run[run.length - 1]!, end = last.at + Math.max(0, ...(last.e.kept.track ?? []).map(p => p.at))
+  if (at > end + ROUND || at < -ROUND) return null
+  const near = [...run].reverse().find(f => f.at <= at + 0.01) ?? run[0]!
+  const apart = Math.round((at - near.at) * view.w), [a, b] = apart < 0 ? [view, near.e.view] : [near.e.view, view]
+  if (a.bands.length !== b.bands.length) return null // the tab may have moved up or down since
+  const still = standing(a, b)
+  for (let s = Math.max(0, Math.abs(apart) - 6); s <= Math.abs(apart) + 6; s++) if (alignment(a, b, s, still) > 0.7) return near.e.kept
+  return null
 }

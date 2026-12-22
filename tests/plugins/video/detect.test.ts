@@ -246,3 +246,37 @@ test('the edges of the paper are not strings, even at the distance of a string',
   expect(d.lost()).toBe(0)
   expect(covered(kept, at, at(18) + 320)).toBeGreaterThan(0.98)
 })
+
+/** A tab that never stands still, started over every `len` seconds. */
+const looping = (speed: number, len: number, over = {}) => { const long = strip(5, speed * len + 700); return (t: number) => gray([{ px: long, x: -Math.round((t % len) * speed), y: 40 }], over) }
+test.each([[60, 10.3, 24], [60, 10.8, 30], [90, 9.2, 26], [30, 12.6, 30]])('a video that starts over while its tab scrolls at %s is not joined to one tab', (speed, len, end) => {
+  const kept = run(end, looping(speed, len, { bar: 110 }))
+  const starts = kept.filter(k => k.how !== 'scroll')
+  // one run for each time round, and only the first is not marked as seen before
+  expect(starts.map(k => Math.floor(k.t / len))).toEqual(Array.from({ length: Math.ceil(end / len) }, (_, i) => i))
+  expect(kept.filter(k => k.t < len).every(k => k.sameAs === null)).toBe(true)
+  expect(kept.filter(k => k.t > len && k.sameAs === null).map(k => [k.t, k.how, k.shift])).toEqual([])
+  // up to the restart the tab is whole
+  const first = kept.filter(k => k.t < len), last = first.at(-1)!
+  expect(Math.max(last.t, ...(last.track ?? []).map(p => p.t))).toBeGreaterThan(len - 1.05)
+})
+test('a cut to another part of a scrolling tab starts a new run that is not called a repeat', () => {
+  const a = strip(5, 1500), b = strip(9, 1500)
+  const kept = run(20, t => gray([{ px: t < 10.2 ? a : b, x: -Math.round((t % 10.2) * 60), y: 40 }]))
+  expect(kept.filter(k => k.how !== 'scroll')).toHaveLength(2)
+  expect(kept.every(k => k.sameAs === null)).toBe(true)
+})
+test('a scrolling tab that moves a little up or down on the way is still one tab', () => {
+  const long = strip(5, 2000), at = (t: number) => Math.round(t * 60)
+  for (const by of [-2, 2, 3]) {
+    const kept = run(20, t => gray([{ px: long, x: -at(t), y: t < 12 ? 40 : 40 + by }], { bar: 110 }))
+    expect(kept.slice(1).map(k => k.how).filter(h => h !== 'scroll'), String(by)).toEqual([])
+    expect(Math.abs(kept.reduce((s, k) => s + k.shift, 0) * 320 - at(kept.at(-1)!.t))).toBeLessThan(8)
+  }
+})
+test('a round is known again when the tab moves up or down near its end', () => {
+  const long = strip(5, 1500), len = 12.3
+  const kept = run(24, t => { const u = t % len; return gray([{ px: long, x: -Math.round(u * 60), y: u < 10 ? 40 : 46 }], { bar: 110 }) })
+  expect(kept.filter(k => k.t > len && k.sameAs === null).map(k => k.t)).toEqual([])
+  expect(kept.filter(k => k.t < len && k.sameAs !== null)).toEqual([])
+})
