@@ -87,3 +87,16 @@ test('our own text export comes back with the same notes', () => {
   expect(back.measures[0]!.voices[0]!.beats.filter(b => !b.rest).map(b => b.notes)).toEqual(beats.map(b => b.notes))
   expect(back.sections[0]!.name).toBe('Riff 1'); expect(back.tuning).toEqual(score.tuning)
 })
+test('signs of other tab writers do not cost a line: = for ringing, [14] harmonics, g for a slur, odd letters', () => {
+  const rows = ['e|-5===---7g5-|--2[14]--0-|', 'B|-4===-------|-----------|', 'G|-------w----|--------[7]|', 'D|-----------*|-----------|', 'A|-0==========|-----------|', 'E|------------|--------g0-|']
+  expect(show(rows.join('\n'))).toEqual(['1/5+2/4+5/0 r 1/7 1/5', '1/2 1/0+3/7+6/0'])
+  const n = notes(rows.join('\n'))
+  expect(n.find(x => x.fret === 7 && x.string === 0)).toMatchObject({ hammerPull: true })
+  expect(n.find(x => x.fret === 2)).toMatchObject({ harmonic: true })
+  expect(n.find(x => x.fret === 7 && x.string === 2)).toMatchObject({ harmonic: true })
+})
+test('a line of counts or a rule next to a staff is not a string', () => {
+  const s = staff({ e: '-3-----5-------' }, 15), more = staff({ B: '-1-----1-------' }, 15)
+  expect(show(`${s}\n\n | + |---3---| +\n${more}`)).toEqual(['1/3 1/5', '2/1 2/1'])
+  expect(show(`${s}\n\n${more}\n------------------`)).toEqual(['1/3 1/5', '2/1 2/1'])
+})

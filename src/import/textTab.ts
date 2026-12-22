@@ -29,9 +29,10 @@ function row(line: string): Row | null {
     if (x) times = Number(x[1] ?? x[2])
     if (!/^[-\dhpbrxX/\\~()<>^=*.sStTvV]*$/.test(after) || /^\s*$/.test(after) || x) body = body.slice(0, end + 1)
   }
-  if (body.length < 3 || /[^-\d\s|:hpbrxX/\\~()<>^=*.sStTvVmMoO'+"{}[\]]/.test(body)) return null
-  const dashes = body.split('-').length - 1
-  return dashes >= 2 && dashes >= body.replace(/[\s|]/g, '').length * 0.3 ? { name: m[1] ?? '', body, at, times } : null
+  // writers have many signs of their own: what counts is that it looks like a string, not which letters are in it
+  if (body.length < 3 || /\s\+(\s|$)/.test(body) || /[A-Za-z]{4}/.test(body.replace(/[hpbrsxt~]+/gi, ''))) return null
+  const dashes = body.replace(/[^-=]/g, '').length
+  return body.includes('-') && dashes >= 2 && dashes >= body.replace(/[\s|]/g, '').length * 0.3 ? { name: m[1] ?? '', body, at, times } : null
 }
 
 interface Mark { string: number; at: number; end: number; note: Note }
@@ -48,7 +49,7 @@ function marks(text: string, string: number): Mark[] {
       // more than two digits in a row are several notes
       let len = digits ? (digits.length === 2 && Number(digits) <= MAX_FRET ? 2 : digits.length > 2 && digits.length % 2 === 0 && Number(digits.slice(0, 2)) <= MAX_FRET && Number(digits.slice(0, 2)) > 9 ? 2 : 1) : 1
       if (digits && digits.length === 1) len = 1
-      const before = last(), joined = before && /^[hpbr^sS/\\t]$/i.test(text[i - 1] ?? '') && before.end === i - 1 ? text[i - 1]!.toLowerCase() : ''
+      const before = last(), joined = before && /^[hpbr^sS/\\tg]$/i.test(text[i - 1] ?? '') && before.end === i - 1 ? text[i - 1]!.toLowerCase() : ''
       const fret = digits ? Number(digits.slice(0, len)) : 0
       if (digits && before && (joined === 'b' || joined === '^')) { // 7b9: up to the sound of fret 9
         const up = fret - before.note.fret
@@ -59,9 +60,9 @@ function marks(text: string, string: number): Mark[] {
         const note: Note = { string, fret }
         if (!digits) note.dead = true
         if (open === '(') note.ghost = true
-        if (open === '<') note.harmonic = true
+        if (open === '<' || open === '[') note.harmonic = true
         if (slideIn) note.slideIn = true
-        if (before && (joined === 'h' || joined === 'p')) before.note.hammerPull = true
+        if (before && (joined === 'h' || joined === 'p' || joined === 'g')) before.note.hammerPull = true
         if (before && (joined === '/' || joined === '\\' || joined === 's')) before.note.slide = 'to-next'
         out.push({ string, at: i, end: i + len, note })
       }
@@ -70,7 +71,12 @@ function marks(text: string, string: number): Mark[] {
       continue
     }
     const near = last()?.end === i ? last()! : null
-    if (c === '(' || c === '<') {
+    if (c === '[' && near && /^\[\d{1,2}\]/.test(text.slice(i))) { // 2[14]: fretted at 2, touched at 14
+      near.note.harmonic = true
+      i = near.end = text.indexOf(']', i) + 1
+      continue
+    }
+    if (c === '(' || c === '<' || c === '[') {
       const amount = near?.note.bend && /^\((\d{1,2}|¼|½|1\/4|1\/2|full)\)/.exec(text.slice(i))
       if (amount) {
         const a = amount[1]!, to = /^\d+$/.test(a) ? Number(a) - near.note.fret : a === 'full' ? 2 : a === '¼' || a === '1/4' ? 0.5 : 1
@@ -80,7 +86,7 @@ function marks(text: string, string: number): Mark[] {
         continue
       }
       open = c
-    } else if (c === ')' || c === '>') { open = ''; if (near) near.end = i + 1 }
+    } else if (c === ')' || c === '>' || c === ']') { open = ''; if (near) near.end = i + 1 }
     else if (near && (c === 'b' || c === '^')) { near.note.bend = { semitones: 2 }; near.end = i; if (!/\d|\(/.test(text[i + 1] ?? '')) near.end = i + 1 }
     else if (near && c === 'r' && near.note.bend) { near.note.bend.release = true; if (!/\d/.test(text[i + 1] ?? '')) near.end = i + 1 }
     else if (near && (c === '~' || c === 'v' || c === 'V')) { near.note.vibrato = true; near.end = i + 1 }
@@ -176,9 +182,17 @@ export function readTextTab(source: string): ImportedSong | null {
   for (let i = 0; i < lines.length; i++) {
     let end = i
     while (rows[end]) end++
-    const count = end - i
-    if (count >= 4) {
+    let count = end - i
+    // a rule or a line of counts right above or below a staff
+    if (strings && count === strings + 1) {
+      const weight = (r: Row) => (r.name ? 4 : 0) + (r.body.includes('|') ? 2 : 0) + (/\d/.test(r.body) ? 1 : 0)
+      const first = weight(rows[i]!) < weight(rows[end - 1]!)
+      if (first) i++
+      else end--
+    }
+    if (end - i >= 4) {
       // several staves may follow each other without an empty line
+      count = end - i
       const each = count <= 8 ? count : [6, 7, 4, 5, 8].find(n => count % n === 0) ?? 0
       if (!each) { skipped += count; i = end - 1; continue }
       for (let s = i; s < end; s += each) {
