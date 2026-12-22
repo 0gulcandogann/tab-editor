@@ -248,3 +248,5 @@ svg.tab { cursor: text; }
 .import-preview { border: 1px solid var(--ink-15); border-radius: 6px; background: #ecede7; margin: 8px 0; max-height: 240px; overflow: auto; }
 .import-preview img { display: block; width: 100%; }
 .import [hidden] { display: none !important; }
+.update { display: inline-flex; gap: 8px; align-items: center; color: var(--ink-70); font: 12.5px var(--sans); white-space: nowrap; }
+.update[hidden] { display: none; }

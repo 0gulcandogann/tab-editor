@@ -61,6 +61,12 @@ fn ai_clear_key(provider: String) -> Result<(), String> {
     ai::keys::clear(&provider)
 }
 
+/// Whether the app can replace itself. On Linux only the AppImage can; a .deb belongs to the system.
+#[tauri::command]
+fn can_update() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some()
+}
+
 /// One page or file from a link, as raw bytes.
 #[tauri::command]
 async fn fetch_page(url: String) -> Result<tauri::ipc::Response, String> {
@@ -91,8 +97,10 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
-            read_text, write_text, write_bytes, initial_file, ai_status, ai_run, ai_cancel, ai_set_key, ai_clear_key, fetch_page
+            read_text, write_text, write_bytes, initial_file, ai_status, ai_run, ai_cancel, ai_set_key, ai_clear_key, fetch_page, can_update
         ])
         .build(tauri::generate_context!())
         .expect("error while starting tab.editor");

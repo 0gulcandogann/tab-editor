@@ -28,11 +28,11 @@ if (root) {
     const { desktop, bridge, frame, hooks } = await shell
     const memory = desktop.fileMemory(localStorage)
     const [{ desktopAi }, { openAiSettings }, invoke] = await Promise.all([import('./io/ai'), import('./ui/aiSettings'), desktop.rawInvoke()])
-    const { desktopFetch } = await import('./io/fetchPage')
+    const [{ desktopFetch }, { tauriUpdater }] = await Promise.all([import('./io/fetchPage'), import('./io/updates')])
     const ai = desktopAi(invoke, localStorage, () => openAiSettings(document.body, { invoke, storage: localStorage }))
     const app = mountApp(frame?.content ?? root, {
       ...restored, autosave, plugins: builtinPlugins, files: desktop.desktopFileIO(bridge),
-      lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke),
+      lastFile: memory.last(), onFileState: state => memory.remember(state), ai, fetchPage: desktopFetch(invoke), updater: await tauriUpdater(),
       desktop: { ...hooks, setTitle: title => { frame?.setTitle(title); hooks.setTitle(title) } },
     })
     await app.ready

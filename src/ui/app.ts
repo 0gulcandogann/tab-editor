@@ -16,6 +16,8 @@ import { IMPORT_TYPES } from '../import/read'
 import { addTo } from '../import/song'
 import type { FetchPage } from '../io/fetchPage'
 import { openImport } from './importDialog'
+import type { Updater } from '../io/updates'
+import { mountUpdates } from './updateBar'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
 import { applyTheme, initialTheme, type Theme } from './theme'
 import { mountPalette } from './palette'
@@ -71,6 +73,8 @@ export interface AppDeps {
   plugins?: Plugin[]
   /** only in the desktop app */
   desktop?: DesktopHooks
+  /** finds and installs newer versions (desktop app only) */
+  updater?: Updater
   /** gets a page from a link (desktop app only) */
   fetchPage?: FetchPage
   /** the user's AI, for built-in plugins (desktop app only) */
@@ -136,6 +140,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="save">Save <kbd>Ctrl S</kbd></button>
           <button data-op="save-as">Save as… <kbd>Ctrl ⇧ S</kbd></button>
         </div></span>
+      <span class="update" role="status" hidden></span>
       <span class="spacer"></span>
       <label class="chip">tuning <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip">key <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
@@ -646,6 +651,15 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.print', 'Print…', () => exportAs('print'))
   host.addBuiltinCommand('app.toggle-sections', 'Show or hide sections', () => togglePanel('left'))
   host.addBuiltinCommand('app.toggle-plugins', 'Show or hide plugins', () => togglePanel('right'))
+  if (deps.updater) {
+    const updates = mountUpdates($<HTMLElement>('.update'), {
+      updater: deps.updater, storage: localStorage, notify: toast,
+      // the new version starts with the autosaved song; when that cannot be kept, nothing is installed
+      beforeInstall: () => autosave.save(serializeScore(store.get())),
+    })
+    host.addBuiltinCommand('app.check-updates', 'Check for a new version', () => updates.checkNow())
+    host.addBuiltinCommand('app.toggle-updates', 'Turn the daily check for new versions on or off', () => toast(updates.toggle() ? 'New versions are looked for once a day.' : 'New versions are no longer looked for.'))
+  }
   if (deps.ai) { const ai = deps.ai; host.addBuiltinCommand('app.ai-settings', 'AI settings…', () => ai.openSettings()) }
 
   const cleanups: (() => void)[] = []
