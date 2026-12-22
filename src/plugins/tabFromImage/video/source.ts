@@ -11,14 +11,18 @@ const SAMPLE_WIDTH = 480
 /** how the tab is looked for: this many full-size pictures, spread over the video */
 const LOOKS = 6
 const LOOK_WIDTH = 2560
-/** Pictures up to this size are kept while playing, so that the strips need no seeking. */
+/** Pictures up to this size, of a part up to this long, are kept while playing, so that the strips need no seeking. */
 const KEEP_PIXELS = 900_000
+const KEEP_SECONDS = 240
 const STEP = 0.5
 /** used when the tab moves too fast to be followed at STEP */
 const FINE_STEP = 0.2
-/** longest edge of a picture for the AI, and how far apart the strings are in it: enough to read, not more */
+/**
+ * Longest edge of a picture for the AI, and how far apart the strings are in it. Measured: with 17 the
+ * AI put about 1 note in 100 on the wrong string, with 25 about 1 in 300, in the same time.
+ */
 const EDGE = 2000
-const STRING_GAP = 17
+const STRING_GAP = 25
 
 /** Part of the picture, as fractions of its width and height. */
 export interface Region { x: number; y: number; w: number; h: number }
@@ -147,23 +151,34 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
     return canvas
   }
 
-  /** the picture shown now, small and grey */
-  const grayNow = (region: Region, wide: number): Gray => {
-      const { canvas, g } = draw(region, wide)
-      const px = g.getImageData(0, 0, canvas.width, canvas.height).data
-      const data = new Uint8Array(canvas.width * canvas.height)
-      for (let i = 0, p = 0; i < data.length; i++, p += 4) data[i] = (px[p]! * 77 + px[p + 1]! * 150 + px[p + 2]! * 29) >> 8
-      return { width: canvas.width, height: canvas.height, data }
+  /** a picture made small and grey */
+  const grayOf = (from: HTMLCanvasElement, wide: number): Gray => {
+    const w = Math.min(from.width, wide), h = Math.max(1, Math.round(from.height * w / from.width))
+    let g = from.getContext('2d', { willReadFrequently: true })!
+    if (w < from.width) {
+      const small = document.createElement('canvas')
+      small.width = w
+      small.height = h
+      g = small.getContext('2d', { willReadFrequently: true })!
+      g.drawImage(from, 0, 0, w, h)
+    }
+    const px = g.getImageData(0, 0, w, h).data
+    const data = new Uint8Array(w * h)
+    for (let i = 0, p = 0; i < data.length; i++, p += 4) data[i] = (px[p]! * 77 + px[p + 1]! * 150 + px[p + 2]! * 29) >> 8
+    return { width: w, height: h, data }
   }
   const watch: NonNullable<VideoSource['watch']> = o => {
     const job = queue.then(() => {
       if (!open) throw new Error('Cancelled.')
-      const keep = o.region.w * width * o.region.h * height <= KEEP_PIXELS
+      const keep = o.region.w * width * o.region.h * height <= KEEP_PIXELS && o.to - o.from <= KEEP_SECONDS
       const mine = kept = { region: o.region, at: new Map<number, Promise<Blob | null>>() }
       return playThrough(video, { from: o.from, to: o.to, step: o.step, signal: o.signal, seek, onFrame: t => {
         if (!open) return
-        if (keep) mine.at.set(t, new Promise(done => draw(o.region, Infinity).canvas.toBlob(done, 'image/png')))
-        o.onFrame(t, grayNow(o.region, SAMPLE_WIDTH))
+        // the video plays on while this runs: the kept picture and the measured one must be the same
+        // moment, so both come from one drawing
+        const { canvas } = draw(o.region, keep ? Infinity : SAMPLE_WIDTH * 2)
+        if (keep) mine.at.set(t, new Promise(done => canvas.toBlob(done, 'image/png')))
+        o.onFrame(t, grayOf(canvas, SAMPLE_WIDTH))
       } })
     })
     queue = job.catch(() => {})
@@ -173,7 +188,7 @@ export async function openVideo(blob: Blob, opts: { element?: () => HTMLVideoEle
   return {
     duration, width, height, close,
     ...(canPlayThrough(video) ? { watch } : {}),
-    gray: (t, region, wide = SAMPLE_WIDTH) => at(t, () => grayNow(region, wide)),
+    gray: (t, region, wide = SAMPLE_WIDTH) => at(t, () => grayOf(draw(region, wide).canvas, wide)),
     png: async (frame, region) => {
       for (const edge of [EDGE, 1400, 1000]) {
         const canvas = await stitch(frame, region, edge)

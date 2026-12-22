@@ -5,7 +5,7 @@ import { buildFramesPrompt, FRAMES_SCHEMA, parseFrames, type FrameAnswer } from 
 /** Pages in one request. The wait grows with what has to be written, so requests are small. */
 const PAGES = 2
 /** Requests at the same time; the desktop shell allows as many (MAX_RUNNING). */
-const AT_ONCE = 4
+const AT_ONCE = 5
 
 /** Which frames go together: pages in pairs, a long picture alone. */
 export function batches(wide: boolean[]): number[][] {

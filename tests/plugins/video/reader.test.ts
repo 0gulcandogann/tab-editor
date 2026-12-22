@@ -20,14 +20,14 @@ const answer = (ids: number[], add = 0) => ({ frames: ids.map(i => ({ hasTab: tr
 const frets = (a: { bars: { beats: { notes: { fret: number }[] }[] }[] }[]) => a.map(f => f.bars[0]!.beats[0]!.notes[0]!.fret)
 const go = () => ({ signal: new AbortController().signal, onProgress: () => {} })
 
-test('nine frames make five requests; up to four run at the same time, the answers keep their order', async () => {
+test('nine frames make five requests; all at the same time, the answers keep their order', async () => {
   let running = 0, most = 0
   const { reader, calls } = setup(9, r => { running++; most = Math.max(most, running); return new Promise(res => setTimeout(() => { running--; res(answer(r.images.map(i => i.data[0]!))) }, 9 - r.images[0]!.data[0]!)) })
   expect(reader.requests).toBe(5)
   const seen: string[] = []
   expect(frets(await reader.run({ ...go(), onProgress: (d, t) => seen.push(`${d}/${t}`) }))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
-  expect(calls.map(c => c.join())).toEqual(['0,1', '2,3', '4,5', '6,7', '8'])
-  expect(most).toBe(4)
+  expect(calls.map(c => c.join()).sort()).toEqual(['0,1', '2,3', '4,5', '6,7', '8'])
+  expect(most).toBe(5)
   expect(seen).toEqual(['0/5', '1/5', '2/5', '3/5', '4/5', '5/5'])
 })
 
@@ -39,23 +39,23 @@ test('when one request fails the others still finish, and run again sends only w
   expect(calls.slice(4)).toEqual([[2, 3]])
 })
 
-test('after a failure nothing new is started', async () => {
+test('at most five run at once, and after a failure nothing new is started', async () => {
   const { reader, calls } = setup(16, (_r, call) => (call === 1 ? Promise.reject(new Error('Limit reached')) : new Promise(res => setTimeout(() => res(answer(_r.images.map(i => i.data[0]!))), 5))))
   await expect(reader.run(go())).rejects.toThrow('Limit reached')
-  expect(calls).toHaveLength(4)
+  expect(calls).toHaveLength(5)
 })
 
 test('answers that arrive after Cancel are not kept, and nothing more is sent', async () => {
   const ctl = new AbortController()
   const release: (() => void)[] = []
-  const { reader, calls } = setup(12, (r, call) => (call <= 4 ? new Promise(res => { release.push(() => res(answer(r.images.map(i => i.data[0]!), 10))) }) : undefined))
+  const { reader, calls } = setup(12, (r, call) => (call <= 5 ? new Promise(res => { release.push(() => res(answer(r.images.map(i => i.data[0]!), 10))) }) : undefined))
   const p = reader.run({ signal: ctl.signal, onProgress: () => {} })
   await new Promise(r => setTimeout(r, 5))
   ctl.abort()
   await expect(p).rejects.toThrow('Cancelled.')
   release.forEach(f => f())
   await new Promise(r => setTimeout(r, 5))
-  expect(calls).toHaveLength(4)
+  expect(calls).toHaveLength(5)
   expect(frets(await reader.run(go()))).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
 })
 

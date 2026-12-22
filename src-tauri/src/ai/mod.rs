@@ -24,7 +24,7 @@ const RUN_TIMEOUT: Duration = Duration::from_secs(180);
 /// Codex thinks for about two minutes over one picture.
 const CODEX_TIMEOUT: Duration = Duration::from_secs(360);
 /// Requests at the same time: a video is read in several at once.
-const MAX_RUNNING: usize = 4;
+const MAX_RUNNING: usize = 5;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 const CLAUDE_MISSING: &str = "Claude Code is not installed: install it from claude.com/claude-code, then run `claude` once to sign in.";
