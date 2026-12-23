@@ -139,9 +139,11 @@ Choose how it connects in **AI settings** (`Ctrl`+`K`, then "AI settings…"):
 
 How it handles your account and your pictures:
 
-- tab.editor never sees your Claude or ChatGPT sign-in. With a subscription it runs the tool you installed and signed in to yourself. That tool can only read the pictures, from a temporary folder that is deleted afterwards.
+- tab.editor never sees your Claude or ChatGPT sign-in. With a subscription it runs the tool you installed and signed in to yourself. The tool is started without any abilities of its own: it gets the pictures and gives back the tab, and cannot open files, run commands or browse.
 - API keys are kept in your system's credential store (Windows Credential Manager, macOS Keychain, Secret Service on Linux), not in the app.
 - A video or a recording stays on your computer. Only the pictures of the tab are sent, only to the provider you choose, and only when you press **Read tab**.
+
+What else the app sends, and how it is protected, is in [SECURITY.md](SECURITY.md).
 
 ## Keyboard
 
