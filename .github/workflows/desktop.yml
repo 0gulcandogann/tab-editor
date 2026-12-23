@@ -1,5 +1,10 @@
 # Builds the desktop app for Windows, macOS and Linux and attaches the installers to a draft release.
-# Runs when a version tag (v0.2.0, …) is pushed, or by hand from the Actions tab.
+# Runs when a version tag (v0.9.0, …) is pushed. Started by hand from the Actions tab it does the same
+# without making a release, as a rehearsal.
+#
+# Two jobs on purpose: the builds run the code of several hundred packages, so they get no secret and may
+# not write to the repository. Only the small second job sees the signing key, and it runs none of that code.
+# Actions are pinned to exact commits: a tag can be moved, a commit cannot.
 name: Desktop builds
 
 on:
@@ -7,24 +12,27 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   build:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
-            args: --config src-tauri/tauri.release.conf.json
+            args: ''
           - os: macos-latest
-            args: --target universal-apple-darwin --config src-tauri/tauri.release.conf.json
+            args: --target universal-apple-darwin
           - os: ubuntu-22.04
-            args: --config src-tauri/tauri.release.conf.json
+            args: ''
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Linux build libraries
         if: startsWith(matrix.os, 'ubuntu')
@@ -32,33 +40,73 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
-          cache: npm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ startsWith(matrix.os, 'macos') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: './src-tauri -> target'
+      - name: Rust targets for macOS
+        if: startsWith(matrix.os, 'macos')
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - run: npm ci
+      - run: npx tauri build ${{ matrix.args }} -- --locked
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: Collect the installers
+        shell: bash
+        run: |
+          mkdir out
+          find src-tauri/target -path '*/release/bundle/*' \( -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          app=$(find src-tauri/target -path '*/release/bundle/macos/tab.editor.app' -maxdepth 6 | head -1)
+          if [ -n "$app" ]; then COPYFILE_DISABLE=1 tar -czf out/tab.editor_universal.app.tar.gz -C "$(dirname "$app")" tab.editor.app; fi
+          ls -l out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: installers-${{ matrix.os }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 3
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      # only for the signing tool; no install scripts of packages are run here
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: dist-release
+          pattern: installers-*
+          merge-multiple: true
+
+      - name: Sign, check the signatures, write latest.json
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # signs the updates; the app only installs what this key has signed
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
-        with:
-          tagName: v__VERSION__
-          releaseName: tab.editor v__VERSION__
-          releaseBody: |
-            Installers for Windows (.exe), macOS (.dmg, Apple Silicon and Intel) and Linux (.deb, .AppImage).
-            The apps are not code-signed yet: see the README for how to open them the first time.
-          releaseDraft: true
-          prerelease: false
-          args: ${{ matrix.args }}
+          REF: ${{ github.ref }}
+        run: |
+          case "$REF" in
+            refs/tags/v*) version="${REF#refs/tags/v}" ;;
+            *) version=$(node -p "require('./package.json').version") ;;
+          esac
+          node scripts/release.mjs dist-release "$version"
+          (cd dist-release && sha256sum -- *)
+
+      - name: Draft the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --draft --verify-tag --title "tab.editor $TAG" --notes "Being prepared." dist-release/*

@@ -59,6 +59,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDg0MzJBNDdBQzE1RUFDOUUKUldTZXJGN0JlcVF5aEFQWHN1NkpZSjVKc2pvZG1DTTBmalZqOXpWU2p2Q0lpc0pZeVozWE1nRkYK",
       "endpoints": ["https://github.com/0gulcandogann/tab-editor/releases/latest/download/latest.json"],
+      "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
     }
   }

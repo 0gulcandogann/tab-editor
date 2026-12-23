@@ -1,0 +1,10 @@
+# Once a month, one pull request that moves the pinned actions on.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

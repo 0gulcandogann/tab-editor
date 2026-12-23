@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'node',
     globals: true,
     css: true,
-    include: ['tests/**/*.test.ts'],
+    include: ['tests/**/*.test.{ts,mjs}'],
     // the video tests work through whole videos; a busy machine needs more than the usual 5 seconds
     testTimeout: 20_000,
   },
