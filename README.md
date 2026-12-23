@@ -38,7 +38,8 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Techniques**, drawn the way guitar tab usually shows them: bends with their amount (¼, ½, full, 1½, 2), bend and release, pre-bends, hammer-ons and pull-offs, slides, vibrato, palm mute and let ring, dead and ghost notes, natural harmonics and ties.
 - **Tunings.** Standard E, Drop D, D Standard, Drop C and C Standard. The tab keeps your fret numbers when you change tuning; the notation is redrawn.
 - **Sections.** Split a song into Intro, Verse, Riff and so on. A section can be placed more than once and the copies stay linked: fix a note in one and it changes in all of them. Repeats such as ×2 are drawn with repeat signs instead of being written out.
-- **Selection.** Select bars, then copy, cut, paste or delete them, or turn them into a section of their own.
+- **Selection.** Select beats or whole bars, then copy, cut, paste or delete them, or give them all the same technique. Bars can become a section of their own.
+- **Mouse or keyboard.** Everything works from the keyboard, and most of it with the mouse alone. See [Mouse](#mouse).
 - **Undo and redo** for every change.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Import** of Guitar Pro files (3 to 8) and text tab. See [Import](#import-guitar-pro-and-text-tab).
@@ -144,7 +145,7 @@ How it handles your account and your pictures:
 
 ## Keyboard
 
-The cursor sits on one string of one beat. Everything can be done from the keyboard. You can also click a string or a note to put the cursor there, and `Shift`-click to select bars.
+The cursor sits on one string of one beat. Everything can be done from the keyboard.
 
 | Key | Action |
 |---|---|
@@ -174,8 +175,9 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `Ctrl` + `Enter` | Add a bar after this one |
 | `Ctrl` + `Backspace` | Delete the bar |
 | `Shift` + `←` `→` | Select bars |
+| `Ctrl` + `Shift` + `←` `→` | Select beats |
 | `Ctrl` + `A` | Select everything |
-| `Ctrl` + `C` `X` `V` | Copy, cut, paste bars |
+| `Ctrl` + `C` `X` `V` | Copy, cut, paste: the selected beats or bars, or the chord under the cursor |
 | `Ctrl` + `G` | Make the selected bars a new section |
 | `Ctrl` + `Z`, `Ctrl` + `Y` | Undo, redo |
 | `Ctrl` + `S`, `Ctrl` + `Shift` + `S` | Save, save as |
@@ -188,6 +190,23 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 On macOS, use `Cmd` where the table says `Ctrl`.
 
 The sections panel on the left and the plugins panel on the right can be resized by dragging their inner edge. Double-click the edge to reset it. The buttons at both ends of the top bar hide and show them.
+
+## Mouse
+
+| Do this | What happens |
+|---|---|
+| Click a string or a note | Puts the cursor there |
+| Click the **+** at the end of a bar | Adds a beat on that string; after the last bar it adds a bar |
+| Double-click a string | Opens the frets to pick from |
+| Drag across beats | Selects them. The toolbar then works on all of them. |
+| Drag what is selected | Moves it. With `Ctrl` it is copied. |
+| `Ctrl` + drag a chord | Copies that chord to another place |
+| Drag a number up or down | Moves it to another string. With `Shift` it keeps its sound, so the fret changes. |
+| Right-click | Menu: length, copy, paste, insert, delete |
+| `Alt` + wheel on a note | One fret up or down |
+| Click a bar number | Selects the bar. `Shift` + click selects up to there. |
+
+Pasted or moved beats go over what is there and take their time from it, so the rest of the bar stays where it was.
 
 ## Build from source
 

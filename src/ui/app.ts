@@ -124,6 +124,7 @@ export interface App {
 }
 
 export const UNTITLED = 'untitled.tabe'
+const PASTE_WAIT_MS = 250
 const NEW_TUNING = 'tab-editor.new-tuning'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
@@ -584,7 +585,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); pending = null; store.redo(); return }
       if (k === 'c' || k === 'x') { e.preventDefault(); pending = null; clipboardKey(k); return }
       // Ctrl+V is left to the browser: its paste event (below) pastes bars, unless a panel took it for an image
-      if (k === 'v') return
+      if (k === 'v') { if (!e.shiftKey && !e.repeat) { clearTimeout(noPaste); noPaste = setTimeout(() => { pastedAt = performance.now(); clipboardKey('v') }, PASTE_WAIT_MS) } return }
       if (k === 's') { e.preventDefault(); pending = null; void saveFile(e.shiftKey); return }
       if (k === 'o') { e.preventDefault(); pending = null; void openFile(); return }
       if (k === 'i' && !e.shiftKey) { e.preventDefault(); showImport(); return }
@@ -601,13 +602,17 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     if (handled) e.preventDefault()
   }, { signal })
 
+  // should the browser send no paste event at all, the bars or beats are pasted anyway, and only once
+  let noPaste: ReturnType<typeof setTimeout> | undefined, pastedAt = -Infinity
+  window.addEventListener('paste', () => clearTimeout(noPaste), { signal, capture: true })
+  signal.addEventListener('abort', () => clearTimeout(noPaste))
   document.addEventListener('paste', e => {
     if (e.defaultPrevented) return
     const target = e.target
     if (target instanceof Element && target.closest('select, input, textarea, [contenteditable="true"]')) return
     e.preventDefault()
     pending = null
-    clipboardKey('v')
+    if (performance.now() - pastedAt > 1000) clipboardKey('v')
   }, { signal })
 
   // ---- the mouse in the score ----
@@ -616,7 +621,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   let nudged = { at: '', t: -Infinity }
   function showFrets(x: number, y: number) {
     const note = beatAt(store.get(), cursor)?.notes.find(n => n.string === cursor.string)
-    openFrets(root.querySelector<HTMLElement>('.app')!, x, y, {
+    openFrets(root.querySelector<HTMLElement>('.app')!, x + 14, y + 12, { // beside the note, not over it
       max: MAX_FRET, now: note ? note.fret : null, dead: !!note?.dead,
       pick: f => edit(setFret(store.get(), cursor, f), collapse(cursor)),
       mute: () => { if (!note) edit(setFret(store.get(), cursor, 0), collapse(cursor)); press('x') },

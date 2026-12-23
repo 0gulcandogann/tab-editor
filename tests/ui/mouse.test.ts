@@ -82,3 +82,10 @@ test('Alt and the wheel change the fret, as one step to undo; the bar number sel
   wheel(-1); wheel(-1); expect(show()[0]).toBe('2@4+0@5 7@4 7@4 9@4'); key('z', { ctrlKey: true }); expect(show()).toEqual(before)
   mouse('mousedown', { x: 0, y: 0 }, {}, root.querySelector('.n-measure')!); expect(pos()).toContain('1 bar selected')
 })
+test('Ctrl+V pastes once, whether or not the browser sends a paste event', async () => {
+  riff(); click(at(0, 1)); key('c', { ctrlKey: true }); click(at(0, 2))
+  key('v', { ctrlKey: true }); paste(); await new Promise(r => setTimeout(r, 300))
+  expect(show()).toEqual(['2@4+0@5 5@4 5@4 9@4'])
+  click(at(0, 0)); key('v', { ctrlKey: true }); await new Promise(r => setTimeout(r, 300))
+  expect(show()).toEqual(['5@4 5@4 5@4 9@4'])
+})
