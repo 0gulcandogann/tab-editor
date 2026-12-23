@@ -55,12 +55,12 @@ async fn kill_tree(child: &mut tokio::process::Child) {
     }
     #[cfg(unix)]
     if let Some(pid) = child.id() {
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{pid}")])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .await;
+        // the system call itself, for the group that `command` made: the `kill` program of some Linux systems
+        // (procps 3.3.17, Ubuntu 22.04) takes "-<pid>" for its own group, which is the app's
+        if let Some(group) = i32::try_from(pid).ok().filter(|g| *g > 1) {
+            // SAFETY: killpg only takes two numbers
+            unsafe { libc::killpg(group, libc::SIGKILL) };
+        }
     }
     let _ = child.kill().await;
 }
@@ -155,6 +155,28 @@ mod tests {
         let r = run_with_timeout(&p, &a, None, "", Duration::from_secs(60), cancel).await;
         assert_eq!(r.unwrap_err(), RunError::Cancelled);
         assert!(start.elapsed() < Duration::from_secs(10));
+    }
+
+    /// The tool behind a wrapper script is stopped too, and nothing else is: this very test goes on.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_the_tool_started_is_killed_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pid");
+        let script = format!("sleep 30 & echo $! > '{}'; wait", file.display());
+        let r = run_with_timeout(Path::new("sh"), &["-c".into(), script], None, "", Duration::from_millis(700), Arc::new(Notify::new())).await;
+        assert_eq!(r.unwrap_err(), RunError::Timeout);
+        let pid: i32 = std::fs::read_to_string(&file).unwrap().trim().parse().unwrap();
+        for _ in 0..50 {
+            // gone, or only waiting to be collected
+            let state = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+            let state = String::from_utf8_lossy(&state.stdout).trim().to_string();
+            if state.is_empty() || state.starts_with('Z') {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the inner program is still running");
     }
 
     #[tokio::test]

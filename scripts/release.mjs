@@ -46,6 +46,8 @@ function main(dir, version) {
   if (version !== own) throw new Error(`the tag says ${version}, package.json says ${own}`)
   const missing = Object.keys(parts(version)).filter(f => !existsSync(join(dir, f)))
   if (missing.length) throw new Error(`not built: ${missing.join(', ')} (there are: ${readdirSync(dir).join(', ')})`)
+  const extra = readdirSync(dir).filter(f => !(f in parts(version)))
+  if (extra.length) throw new Error(`these do not belong to a release: ${extra.join(', ')}`)
   const signatures = {}
   for (const [file, names] of Object.entries(parts(version))) {
     if (!names.length) continue

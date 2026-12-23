@@ -58,7 +58,7 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          find src-tauri/target -path '*/release/bundle/*' \( -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          find src-tauri/target -path '*/release/bundle/*' \( -name 'tab.editor_*-setup.exe' -o -name 'tab.editor_*.dmg' -o -name 'tab.editor_*.deb' -o -name 'tab.editor_*.AppImage' \) -exec cp {} out/ \;
           app=$(find src-tauri/target -path '*/release/bundle/macos/tab.editor.app' -maxdepth 6 | head -1)
           if [ -n "$app" ]; then COPYFILE_DISABLE=1 tar -czf out/tab.editor_universal.app.tar.gz -C "$(dirname "$app")" tab.editor.app; fi
           ls -l out
