@@ -62,7 +62,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 | macOS 10.15 or later (Apple Silicon and Intel) | `tab.editor_<version>_universal.dmg` |
 | Linux | `tab.editor_<version>_amd64.deb` or `.AppImage` |
 
-Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest). The apps are not code-signed yet, so the first launch needs one extra step:
+Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest). The apps are not code-signed yet (see the [code signing policy](#code-signing-policy)), so the first launch needs one extra step:
 
 - **Windows:** if SmartScreen warns about an unknown publisher, choose *More info*, then *Run anyway*.
 - **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
@@ -73,6 +73,14 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 The desktop app asks GitHub at every start, and every few hours while it is open, whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings › Updates*. Looking for new versions can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
 
 Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
+
+### Uninstall
+
+- **Windows:** *Settings › Apps › Installed apps › tab.editor › Uninstall*. Tick *Delete the application data* to remove the automatically kept song, earlier versions and settings as well.
+- **macOS:** move tab.editor from *Applications* to the Trash. Its data is in the folders named `org.tabeditor.app` inside `~/Library`.
+- **Linux:** `sudo apt remove tab-editor` for the `.deb`, or delete the AppImage. Its data is in the folders named `org.tabeditor.app` in `~/.config` and `~/.local/share`.
+
+Songs you saved yourself are never removed. If you entered an API key, press *Remove* in *AI settings* first: it is kept in your system's credential store, not with the app.
 
 ## Import: Guitar Pro and text tab
 
@@ -143,7 +151,7 @@ How it handles your account and your pictures:
 - API keys are kept in your system's credential store (Windows Credential Manager, macOS Keychain, Secret Service on Linux), not in the app.
 - A video or a recording stays on your computer. Only the pictures of the tab are sent, only to the provider you choose, and only when you press **Read tab**.
 
-What else the app sends, and how it is protected, is in [SECURITY.md](SECURITY.md).
+What else the app sends is in [PRIVACY.md](PRIVACY.md), and how it is protected in [SECURITY.md](SECURITY.md).
 
 ## Keyboard
 
@@ -249,6 +257,24 @@ The editor is written from scratch in TypeScript, with no notation or rendering 
 | `src-tauri` | The desktop shell (Rust) |
 
 To write a plugin, see [docs/plugins.md](docs/plugins.md).
+
+## Code signing policy
+
+The Windows installer is **not signed yet**. The project wants to use the free service for open-source projects: code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This section will say so when the first signed version is out.
+
+These rules apply to every release:
+
+- Installers are built only by [GitHub Actions](https://github.com/0gulcandogann/tab-editor/actions/workflows/desktop.yml), from a version tag in this repository. Nothing built on somebody's own computer is published.
+- Only tab.editor itself is signed, never programs of others.
+- Every release is approved by hand before it is signed and published.
+
+| Role | Who |
+|---|---|
+| Author | [0gulcandogann](https://github.com/0gulcandogann) |
+| Reviewer: checks every change that comes from someone else | [0gulcandogann](https://github.com/0gulcandogann) |
+| Approver: approves every release | [0gulcandogann](https://github.com/0gulcandogann) |
+
+**Privacy:** the app looks on GitHub for a newer version, which can be turned off. Apart from that it sends nothing to other systems unless you ask it to. See the [privacy policy](PRIVACY.md).
 
 ## Contributing
 
