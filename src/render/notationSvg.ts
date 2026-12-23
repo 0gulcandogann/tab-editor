@@ -1,6 +1,7 @@
 import type { Beat, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
+import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
 import { measureAccidentals, type Accidental } from '../notation/accidentals'
 import { beamGroups } from '../notation/beaming'
@@ -55,6 +56,8 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
     })
 
     // selection and cursor column first so they sit under the notes
+    const picked = cursor && beatRange(cursor)
+    if (picked) for (const bb of sys.beats) if (inRange(picked, bb)) out += `<rect class="s-sel" x="${r(bb.x - bb.width / 2)}" y="${top - 14}" width="${r(bb.width)}" height="${STAFF_H + 28}"/>`
     const sel = cursor && selectedRange(cursor)
     if (sel) for (const m of sys.measures) {
       if (m.ref >= sel.from && m.ref <= sel.to) out += `<rect class="s-sel" x="${r(m.x)}" y="${top - 14}" width="${r(m.width)}" height="${STAFF_H + 28}"/>`
@@ -161,7 +164,7 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
         out += `<text class="s-label" x="${m.x + 3}" y="${r(labelY)}">${name === full ? '' : `<title>${escText(full)}</title>`}${escText(name)}</text>`
         if (linked) out += `<text class="s-linked" x="${r(m.x + 3 + name.length * 6.6 + 4)}" y="${r(labelY)}">⛓</text>`
       }
-      out += `<text class="n-measure" x="${r(numX)}" y="${r(barY)}">${m.ref + 1}</text>`
+      out += `<text class="n-measure" x="${r(numX)}" y="${r(barY)}"${cursor ? ` data-ref="${m.ref}"` : ''}>${m.ref + 1}</text>`
       if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${right - 2}" y="${r(barY)}" text-anchor="end">×${m.repeat}</text>`
 
       // beats

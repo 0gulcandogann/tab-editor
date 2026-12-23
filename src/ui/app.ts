@@ -1,15 +1,17 @@
 import { collapse, copySelection, deleteSelectionEdits, pasteEdits, selectedRange } from '../editor/selection'
+import { beatAt, beatRange, clearBeats, copyBeats, pasteBeats, setFret, setValue, targets } from '../editor/beats'
+import { mountScorePointer } from './scorePointer'
+import { closePopup, openFrets, openMenu, type MenuItem } from './scoreMenu'
 import { createStore, type Store } from '../core/store'
-import { createScore, newId, type Beat, type Duration, type Measure, type Note, type Score } from '../core/model'
+import { createScore, newId, type Beat, type Duration, type DurationValue, type Measure, type Note, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
-import { bendLabel } from '../core/edits'
+import { bendLabel, MAX_FRET, type Edit } from '../core/edits'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
 import { browserFileIO, type FileIO, type FileRef } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
-import { hitTest } from '../editor/hitTest'
 import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
 import { renderTabSvg } from '../render/tabSvg'
 import { IMPORT_TYPES } from '../import/read'
@@ -267,11 +269,12 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     cursor = { ...cursor, ref: Math.max(0, Math.min(cursor.ref, refs.length - 1)) }
     // a selection whose anchor no longer exists (after undo, say) is dropped
     if (cursor.anchor !== undefined && cursor.anchor > refs.length - 1) cursor = collapse(cursor)
+    if (cursor.from && !beatAt(score, cursor.from)) cursor = collapse(cursor)
     const curRef = refs[cursor.ref]
     const curBeats = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats.length ?? 1
     cursor = { ...cursor, beat: Math.max(0, Math.min(cursor.beat, curBeats - 1)), string: Math.max(0, Math.min(cursor.string, score.tuning.length - 1)) }
     const width = Math.max(320, editor.clientWidth || 900)
-    layout = layoutTab(score, width)
+    layout = layoutTab(score, width, { slots: true })
     editor.innerHTML = renderTabSvg(score, layout, cursor)
 
     const ref = refs[cursor.ref]
@@ -291,9 +294,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
     if (tuningName) tuningSel.value = tuningName
     keySel.value = String(score.keySignature)
-    const sel = selectedRange(cursor)
+    const sel = selectedRange(cursor), beats = beatRange(cursor) ? targets(score, cursor).length : 0
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
-      (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : '')
+      (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : beats ? ` · ${beats} beat${beats > 1 ? 's' : ''} selected` : '')
     const shown = document.createElement('span')
     shown.textContent = fileName
     fileBtn.replaceChildren(shown, dirty ? ' •' : '')
@@ -523,25 +526,41 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   }, AUTOSAVE_MS)
   window.addEventListener('pagehide', () => saveNow.flush(), { signal })
 
-  /** Measures copied with Ctrl+C / Ctrl+X, kept inside the app. */
-  let clipboard: Measure[] = []
+  /** What Ctrl+C / Ctrl+X took, kept inside the app: whole bars, or beats. */
+  let clipboard: { bars: Measure[] } | { beats: Beat[] } | null = null
+  /** the last beats pasted: pasting again without doing anything else goes on behind them */
+  let pasted: { score: Score; ref: number; beat: number } | null = null
+  /** true while an edit runs that says itself what is selected afterwards; after any other change nothing is */
+  let keeping = false
+  function applyKeeping(edits: Edit[], opts?: { mergeWithPrevious?: boolean }) { keeping = true; try { store.apply(edits, opts) } finally { keeping = false } }
+  /** Applies edits and moves the cursor; an edit that cannot be done changes nothing. */
+  function edit(edits: Edit[], to: Cursor, opts?: { mergeWithPrevious?: boolean }): boolean {
+    const back = cursor
+    pending = null
+    cursor = to
+    if (!edits.length) { render(); return true }
+    try { applyKeeping(edits, opts); return true } catch (err) { cursor = back; if (err instanceof RangeError) return false; throw err }
+  }
   function clipboardKey(k: 'c' | 'x' | 'v') {
     const score = store.get()
     if (k === 'v') {
-      const r = pasteEdits(score, cursor, clipboard, newId())
-      if (!r) return
-      try { store.apply(r.edits) } catch (err) { if (err instanceof RangeError) return; throw err }
-      cursor = r.cursor
-      render()
+      if (!clipboard) return
+      if ('bars' in clipboard) { const r = pasteEdits(score, cursor, clipboard.bars, newId()); if (r) edit(r.edits, r.cursor); return }
+      const again = pasted?.score === score && pasted.ref === cursor.ref && pasted.beat === cursor.beat && !beatRange(cursor) && !selectedRange(cursor)
+      const r = pasteBeats(score, cursor, clipboard.beats, again)
+      if (r && edit(r.edits, r.cursor)) pasted = { score: store.get(), ref: cursor.ref, beat: cursor.beat }
       return
     }
-    if (!selectedRange(cursor)) return
-    clipboard = copySelection(score, cursor)
+    // with nothing selected it is the chord under the cursor
+    if (!selectedRange(cursor)) {
+      clipboard = { beats: copyBeats(score, cursor) }
+      if (k === 'x') edit(clearBeats(score, cursor), collapse(cursor))
+      return
+    }
+    clipboard = { bars: copySelection(score, cursor) }
     if (k === 'c') return
     const r = deleteSelectionEdits(score, cursor)
-    try { store.apply(r.edits) } catch (err) { if (err instanceof RangeError) return; throw err }
-    cursor = r.cursor
-    render()
+    edit(r.edits, r.cursor)
   }
 
   function runKey(k: KeyInput): boolean {
@@ -549,7 +568,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     if (!r.handled) return false
     cursor = r.cursor
     pending = r.pending
-    if (r.edits.length) store.apply(r.edits, { mergeWithPrevious: r.mergeWithPrevious }) // store emits → render
+    if (r.edits.length) applyKeeping(r.edits, { mergeWithPrevious: r.mergeWithPrevious }) // store emits → render
     else render()
     followCursor(false) // also when the page was scrolled away by hand
     return true
@@ -591,20 +610,69 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     clipboardKey('v')
   }, { signal })
 
-  // a click puts the cursor on that beat and string; Shift+click selects bars up to it
-  editor.addEventListener('mousedown', e => {
-    const svg = editor.querySelector('svg.tab')
-    if (e.button !== 0 || !svg || !layout) return
-    const box = svg.getBoundingClientRect()
-    const hit = hitTest(layout, store.get().tuning.length, e.clientX - box.left, e.clientY - box.top)
-    if (!hit) return
-    e.preventDefault() // no text selection in the score
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // keys go to the score again
-    pending = null
-    const anchor = e.shiftKey ? (cursor.anchor ?? cursor.ref) : undefined
-    cursor = { ...collapse(cursor), ref: hit.ref, beat: hit.beat, string: hit.string ?? cursor.string, ...(anchor !== undefined ? { anchor } : {}) }
-    render()
-  }, { signal })
+  // ---- the mouse in the score ----
+  const press = (key: string, ctrl = false) => { runKey({ key, ctrl, shift: false, alt: false, time: performance.now() }) }
+  const many = (n: number, what: string) => (n === 1 ? what : `${n} ${what}s`)
+  let nudged = { at: '', t: -Infinity }
+  function showFrets(x: number, y: number) {
+    const note = beatAt(store.get(), cursor)?.notes.find(n => n.string === cursor.string)
+    openFrets(root.querySelector<HTMLElement>('.app')!, x, y, {
+      max: MAX_FRET, now: note ? note.fret : null, dead: !!note?.dead,
+      pick: f => edit(setFret(store.get(), cursor, f), collapse(cursor)),
+      mute: () => { if (!note) edit(setFret(store.get(), cursor, 0), collapse(cursor)); press('x') },
+      clear: () => press('Delete'),
+    })
+  }
+  function showMenu(x: number, y: number, onString: boolean) {
+    const score = store.get(), bars = selectedRange(cursor), beats = targets(score, cursor).length, b = beatAt(score, cursor)
+    const what = bars ? many(bars.to - bars.from + 1, 'bar') : many(beats, 'beat')
+    const held = clipboard && ('bars' in clipboard ? many(clipboard.bars.length, 'bar') : many(clipboard.beats.length, 'beat'))
+    const one = !bars && beats === 1
+    const insert = (at: number) => { const id = readingOrder(store.get())[cursor.ref]!.measureId; edit([{ type: 'insertBeat', measureId: id, at, duration: cursor.duration }], { ...collapse(cursor), beat: at }) }
+    const items: MenuItem[] = [
+      { lengths: b?.duration.value ?? 4, run: v => { if (edit(setValue(store.get(), cursor, v as DurationValue), cursor)) { cursor = { ...cursor, duration: { ...cursor.duration, value: v as DurationValue } }; render() } } },
+      'line',
+      { label: `Cut ${what}`, keys: 'Ctrl+X', run: () => clipboardKey('x') },
+      { label: `Copy ${what}`, keys: 'Ctrl+C', run: () => clipboardKey('c') },
+      { label: held ? `Paste ${held}${'bars' in clipboard! ? ' after this one' : ' here'}` : 'Paste', keys: 'Ctrl+V', off: !held, run: () => clipboardKey('v') },
+      'line',
+      ...(one ? [
+        ...(onString ? [{ label: 'Choose a fret…', run: () => showFrets(x, y) }] : []),
+        { label: 'Insert a beat before', run: () => insert(cursor.beat) },
+        { label: 'Insert a beat after', keys: 'Enter', run: () => insert(cursor.beat + 1) },
+      ] : []),
+      { label: one ? 'Make it a rest' : 'Make them rests', keys: 'R', off: targets(score, cursor).every(t => beatAt(score, t)?.rest), run: () => press('r') },
+      { label: `Delete ${what}`, keys: 'Backspace', run: () => press('Backspace') },
+      'line',
+      ...(bars
+        ? [{ label: 'Make a section of them', keys: 'Ctrl+G', run: () => press('g', true) }]
+        : [
+            { label: 'Select this bar', run: () => { cursor = { ...collapse(cursor), beat: 0, anchor: cursor.ref }; render() } },
+            { label: 'Add a bar after this one', keys: 'Ctrl+Enter', run: () => press('Enter', true) },
+            { label: 'Delete this bar', keys: 'Ctrl+Backspace', off: score.sections.find(s => s.id === readingOrder(score)[cursor.ref]?.sectionId)?.measureIds.length === 1, run: () => press('Backspace', true) },
+          ]),
+    ]
+    openMenu(root.querySelector<HTMLElement>('.app')!, x, y, items)
+  }
+  mountScorePointer({
+    editor, scroller: main, signal,
+    score: store.get, layout: () => layout, cursor: () => cursor,
+    point(c) { pending = null; cursor = c; shownRef = c.ref; render() },
+    apply: (edits, c) => { shownRef = c.ref; edit(edits, c) },
+    add(ref, string, bar) {
+      const score = store.get(), beats = score.measures.find(m => m.id === readingOrder(score)[ref]?.measureId)?.voices[0]?.beats ?? []
+      cursor = { ...collapse(cursor), ref, beat: beats.length - 1, string }
+      if (bar) press('ArrowRight')
+      else edit([{ type: 'insertBeat', measureId: readingOrder(score)[ref]!.measureId, at: beats.length, duration: cursor.duration }], { ...cursor, beat: beats.length })
+    },
+    menu: showMenu,
+    frets: showFrets,
+    nudge(by) {
+      const n = beatAt(store.get(), cursor)?.notes.find(x => x.string === cursor.string), at = `${cursor.ref} ${cursor.beat} ${cursor.string}`, t = performance.now()
+      if (n && edit(setFret(store.get(), cursor, n.fret + by), cursor, { mergeWithPrevious: nudged.at === at && t - nudged.t < 900 })) nudged = { at, t }
+    },
+  })
+  signal.addEventListener('abort', closePopup)
 
   root.addEventListener('click', e => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-key], [data-action="settings"], [data-panel-toggle]')
@@ -676,7 +744,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const unsubscribe = store.subscribe(() => {
     if (!loading) dirty = true
     saveNow()
-    cursor = collapse(cursor)
+    if (!keeping) cursor = collapse(cursor)
     render()
     host.emit('scoreChanged')
   })

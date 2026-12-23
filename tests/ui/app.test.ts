@@ -236,8 +236,6 @@ test('Ctrl+X removes the bars and Ctrl+V puts them back elsewhere; one undo per 
   const { root } = mount()
   typeBars(3)
   ctrlKey('ArrowLeft'); ctrlKey('ArrowLeft') // bar 1
-  ctrlKey('x')
-  expect(firstFrets(root)).toEqual(['1', '2', '3']) // nothing selected → no-op
   press('ArrowRight', { shiftKey: true }); press('ArrowLeft', { shiftKey: true }) // bar 1 alone
   ctrlKey('x')
   expect(firstFrets(root)).toEqual(['2', '3'])
@@ -330,7 +328,7 @@ const pos = (root: HTMLElement) => root.querySelector('.status .pos')!.textConte
 
 test('clicking a string moves the cursor there and typing writes on it', () => {
   const { root, app } = mount()
-  const layout = layoutTab(app.store.get(), 900)
+  const layout = layoutTab(app.store.get(), 900, { slots: true })
   const sys = layout.systems[0]!, bb = sys.beats[0]!
   clickTab(root, bb.x, tabTop(sys) + 2 * TAB.stringGap)
   expect(pos(root)).toBe('bar 1 · beat 1 · string 3')
@@ -338,10 +336,10 @@ test('clicking a string moves the cursor there and typing writes on it', () => {
   expect(app.store.get().measures[0]!.voices[0]!.beats[0]!.notes).toEqual([{ string: 2, fret: 7 }])
 })
 
-test('shift+click selects bars, a plain click drops the selection, a right click does nothing', () => {
+test('shift+click selects bars, a plain click drops the selection, a right click keeps it', () => {
   const { root, app } = mount()
   typeBars(3)
-  const layout = layoutTab(app.store.get(), 900)
+  const layout = layoutTab(app.store.get(), 900, { slots: true })
   const beatOf = (ref: number) => {
     const sys = layout.systems.find(s => s.beats.some(b => b.ref === ref))!
     return { x: sys.beats.find(b => b.ref === ref)!.x, y: tabTop(sys) }
@@ -351,7 +349,8 @@ test('shift+click selects bars, a plain click drops the selection, a right click
   expect(pos(root)).toContain('3 bars selected')
   clickTab(root, beatOf(1).x, beatOf(1).y, { button: 2 })
   expect(pos(root)).toContain('3 bars selected')
-  clickTab(root, beatOf(1).x, beatOf(1).y)
+  clickTab(root, beatOf(1).x, beatOf(1).y) // inside the selection it might be the start of a drag
+  window.dispatchEvent(new MouseEvent('mouseup', { button: 0, clientX: beatOf(1).x, clientY: beatOf(1).y }))
   expect(pos(root)).toBe('bar 2 · beat 1 · string 1')
 })
 
@@ -392,7 +391,7 @@ describe('the page follows the cursor', () => {
     for (const sectionId of [m.app.store.get().sections[0]!.id, 's2']) for (let i = 0; i < 39; i++) {
       m.app.store.apply([{ type: 'addMeasure', sectionId, at: 1, measureId: `${sectionId}-${i}` }])
     }
-    return { ...m, main, scrolled: () => top, sys: (ref: number) => layoutTab(m.app.store.get(), 900).systems.find(s => s.measures.some(b => b.ref === ref))! }
+    return { ...m, main, scrolled: () => top, sys: (ref: number) => layoutTab(m.app.store.get(), 900, { slots: true }).systems.find(s => s.measures.some(b => b.ref === ref))! }
   }
   afterEach(() => { vi.restoreAllMocks() })
 

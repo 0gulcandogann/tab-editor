@@ -11,7 +11,7 @@ export function selectedRange(c: Cursor): { from: number; to: number } | null {
 
 /** The cursor without its selection. */
 export function collapse(c: Cursor): Cursor {
-  const { anchor: _anchor, ...rest } = c
+  const { anchor: _anchor, from: _from, ...rest } = c
   return rest
 }
 

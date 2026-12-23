@@ -219,7 +219,7 @@ test('Shift+→ twice selects 3 measures; → collapses; Esc clears', () => {
   r = run(s, [shift('ArrowRight'), key('Escape')])
   expect(r.c.anchor).toBeUndefined()
   expect(r.c.ref).toBe(1)
-  r = run(s, [shift('ArrowRight', { ctrl: true }), shift('ArrowLeft')])
+  r = run(s, [shift('ArrowRight'), shift('ArrowLeft')])
   expect(r.c).toMatchObject({ anchor: 0, ref: 0 })
 })
 

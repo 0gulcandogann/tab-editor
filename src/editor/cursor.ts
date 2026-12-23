@@ -9,6 +9,8 @@ export interface Cursor {
   duration: Duration
   /** selection anchor (a reading-order ref); the selection is the measures from anchor to ref */
   anchor?: number
+  /** the other end of a selection of beats; bars and beats are never selected together */
+  from?: { ref: number; beat: number }
 }
 
 export function initialCursor(): Cursor {

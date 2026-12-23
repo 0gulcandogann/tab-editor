@@ -1,6 +1,7 @@
 import type { Beat, Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
+import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
 import { renderNotationSvg } from './notationSvg'
 import { placementMarks } from './sectionMarks'
@@ -49,12 +50,15 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
     const startX = sys.measures[0]?.x ?? TAB.clefWidth
     out += `<line class="t-bar" x1="${startX}" x2="${startX}" y1="${top}" y2="${top + lastY}"/>`
 
+    const picked = cursor && beatRange(cursor)
+    if (picked) for (const bb of sys.beats) if (inRange(picked, bb)) out += `<rect class="s-sel" x="${bb.x - bb.width / 2}" y="${top - 8}" width="${bb.width}" height="${lastY + 16}"/>`
     const sel = cursor && selectedRange(cursor)
     for (const m of sys.measures) {
       const right = m.x + m.width
       if (sel && m.ref >= sel.from && m.ref <= sel.to) out += `<rect class="s-sel" x="${m.x}" y="${top - 8}" width="${m.width}" height="${lastY + 16}"/>`
       if (m.fill !== 'full') out += `<rect class="t-${m.fill}" x="${m.x}" y="${top}" width="${m.width}" height="${lastY}"/>`
       out += `<line class="t-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + lastY}"/>`
+      if (m.slot) out += `<g class="t-add${cursor?.ref === m.ref ? ' here' : ''}"><title>${m.slot.bar ? 'Add a bar' : 'Add a beat'}</title><rect x="${m.slot.x - 11}" y="${top - 8}" width="22" height="${lastY + 16}" rx="5"/><path d="M${m.slot.x - 4} ${top + lastY / 2}h8M${m.slot.x} ${top + lastY / 2 - 4}v8"/></g>`
       out += placementMarks(m, top, top + lastY, [top + lastY / 2 - TAB.stringGap, top + lastY / 2 + TAB.stringGap], m.ref === refs.length - 1)
       if (m.showTimeSig) {
         const ts = effectiveTimeSig(score, m.ref)

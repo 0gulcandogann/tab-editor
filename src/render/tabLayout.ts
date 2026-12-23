@@ -9,6 +9,8 @@ export interface MeasureBox {
   ref: number; x: number; width: number; showTimeSig: boolean; fill: 'under' | 'full' | 'over'
   /** first / last measure of its placement, and that placement's repeat count */
   placementStart: boolean; placementEnd: boolean; repeat: number
+  /** where a click adds a beat to an open bar, or a bar after the last one (only in the editor) */
+  slot?: { x: number; bar: boolean }
 }
 export interface System { y: number; measures: MeasureBox[]; beats: BeatBox[]; first: boolean }
 export interface TabLayout { width: number; height: number; systems: System[] }
@@ -32,6 +34,8 @@ export function beatWidth(beat: Beat): number {
   return w
 }
 export const TIME_SIG_WIDTH = 28
+/** Room for the + at the end of an open bar. */
+export const SLOT = 24
 /** Extra width on each side of a repeated placement for the repeat sign. */
 export const REPEAT_PAD = 10
 /** Space under the lowest string for duration stems. */
@@ -59,7 +63,7 @@ export function keySigWidth(k: number): number {
 
 const sameSig = (a: TimeSig, b: TimeSig) => a.num === b.num && a.den === b.den
 
-export function layoutTab(score: Score, width: number): TabLayout {
+export function layoutTab(score: Score, width: number, opts: { slots?: boolean } = {}): TabLayout {
   const refs = readingOrder(score)
   const sysH = systemHeight(score.tuning.length)
   const systems: System[] = []
@@ -78,14 +82,16 @@ export function layoutTab(score: Score, width: number): TabLayout {
     const padL = repeat > 1 && placementStart ? REPEAT_PAD : 0
     const padR = repeat > 1 && placementEnd ? REPEAT_PAD : 0
     const widths = beats.map(beatWidth)
-    const w = 2 * TAB.measurePad + widths.reduce((a, b) => a + b, 0) + (showTimeSig ? TIME_SIG_WIDTH : 0) + padL + padR
+    const fill = measureFill(measure, ts), open = !!opts.slots && fill === 'under'
+    const w = 2 * TAB.measurePad + widths.reduce((a, b) => a + b, 0) + (showTimeSig ? TIME_SIG_WIDTH : 0) + padL + padR + (open ? SLOT : 0)
 
     if (!sys || (sys.measures.length > 0 && x + w > width)) {
       sys = { y: systems.length * (sysH + TAB.systemGap), measures: [], beats: [], first: systems.length === 0 }
       systems.push(sys)
       x = startX
     }
-    sys.measures.push({ ref: i, x, width: w, showTimeSig, fill: measureFill(measure, ts), placementStart, placementEnd, repeat })
+    const box: MeasureBox = { ref: i, x, width: w, showTimeSig, fill, placementStart, placementEnd, repeat }
+    sys.measures.push(box)
     const beatStart = x + padL + TAB.measurePad + (showTimeSig ? TIME_SIG_WIDTH : 0)
     let bx = beatStart
     widths.forEach((bw, b) => {
@@ -93,6 +99,8 @@ export function layoutTab(score: Score, width: number): TabLayout {
       bx += bw
     })
     x += w
+    if (open) box.slot = { x: bx + SLOT / 2, bar: false }
+    else if (opts.slots && i === refs.length - 1) box.slot = { x: Math.min(x + 18, width - 10), bar: true }
   })
 
   return { width, height: systems.length * (sysH + TAB.systemGap), systems }

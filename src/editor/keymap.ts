@@ -3,6 +3,7 @@ import { measureFill } from '../core/duration'
 import { newId, type Beat, type Duration, type DurationValue, type Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { initialCursor, type Cursor } from './cursor'
+import { beatAt, beatRange, clearBeats, removeBeats, toolEdits } from './beats'
 import { collapse, deleteSelectionEdits, makeSectionEdits, nextSectionName, selectedRange } from './selection'
 
 export { initialCursor, type Cursor }
@@ -54,12 +55,29 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
   const result = (edits: Edit[], cursor: Cursor): KeyResult => ({ edits, cursor, pending: null, handled: true, mergeWithPrevious: false })
   const clampRef = (r: number) => Math.max(0, Math.min(r, last))
   if (!k.alt && last >= 0) {
+    if (k.ctrl && k.shift && (k.key === 'ArrowLeft' || k.key === 'ArrowRight')) {
+      const at = clampCursor(score, collapse(cursorIn)), len = beatsAt(score, at.ref).length
+      const to = k.key === 'ArrowRight'
+        ? (at.beat < len - 1 ? { ref: at.ref, beat: at.beat + 1 } : at.ref < last ? { ref: at.ref + 1, beat: 0 } : at)
+        : (at.beat > 0 ? { ref: at.ref, beat: at.beat - 1 } : at.ref > 0 ? { ref: at.ref - 1, beat: beatsAt(score, at.ref - 1).length - 1 } : at)
+      return result([], { ...at, ref: to.ref, beat: to.beat, from: cursorIn.from ?? { ref: at.ref, beat: at.beat } })
+    }
     if (k.shift && (k.key === 'ArrowLeft' || k.key === 'ArrowRight')) {
       const anchor = clampRef(cursorIn.anchor ?? cursorIn.ref)
       const ref = clampRef(clampRef(cursorIn.ref) + (k.key === 'ArrowRight' ? 1 : -1))
-      return result([], { ...cursorIn, ref, beat: 0, anchor })
+      return result([], { ...collapse(cursorIn), ref, beat: 0, anchor })
     }
-    if (k.ctrl && k.key.toLowerCase() === 'a') return result([], { ...cursorIn, anchor: 0, ref: last, beat: 0 })
+    if (k.ctrl && k.key.toLowerCase() === 'a') return result([], { ...collapse(cursorIn), anchor: 0, ref: last, beat: 0 })
+    if (beatRange(cursorIn) && !k.ctrl) {
+      if (k.key === 'Escape') return result([], collapse(cursorIn))
+      if (k.key === 'Delete') return result(clearBeats(score, cursorIn), cursorIn)
+      if (k.key === 'Backspace') { const r = removeBeats(score, cursorIn); return result(r.edits, r.cursor) }
+    }
+    // a tool works on everything that is selected
+    if ((beatRange(cursorIn) || selectedRange(cursorIn)) && !k.ctrl && !k.shift && k.key.length === 1) {
+      const edits = toolEdits(score, cursorIn, k.key.toLowerCase())
+      if (edits) return result(edits, { ...cursorIn, duration: beatAt(edits.reduce(applyEdit, score), cursorIn)?.duration ?? cursorIn.duration })
+    }
     if (cursorIn.anchor !== undefined) {
       if (k.key === 'Escape') return result([], collapse(cursorIn))
       const sel = { ...cursorIn, anchor: clampRef(cursorIn.anchor), ref: clampRef(cursorIn.ref) }

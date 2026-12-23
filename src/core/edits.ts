@@ -16,6 +16,8 @@ export type Edit =
   | { type: 'setBend'; measureId: string; beat: number; string: number; bend: Bend | null }
   | { type: 'setSlides'; measureId: string; beat: number; string: number; slideIn: boolean; slide: 'out' | 'to-next' | null }
   | { type: 'togglePalmMute'; measureId: string; beat: number }
+  /** the bar now has these beats; none leaves a rest */
+  | { type: 'setBeats'; measureId: string; beats: Beat[] }
   | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
   | { type: 'setTuning'; tuning: number[] }
   | { type: 'setKeySignature'; keySignature: number }
@@ -192,6 +194,15 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const b = beatOf(s, edit.measureId, edit.beat)
       if (b.palmMute) delete b.palmMute
       else b.palmMute = true
+      break
+    }
+    case 'setBeats': {
+      for (const n of edit.beats.flatMap(b => b.notes)) {
+        if (!Number.isInteger(n.fret) || n.fret < 0 || n.fret > MAX_FRET) throw new RangeError(`fret ${n.fret} out of range`)
+        if (!Number.isInteger(n.string) || n.string < 0 || n.string >= s.tuning.length) throw new RangeError(`string ${n.string} out of range`)
+      }
+      beatsOf(s, edit.measureId)
+      measureOf(s, edit.measureId).voices[0]!.beats = edit.beats.length ? structuredClone(edit.beats) : [restBeat()]
       break
     }
     case 'addMeasure': {
