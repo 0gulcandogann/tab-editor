@@ -1,6 +1,6 @@
 import { measureFill } from '../core/duration'
 import type { Beat, Score, TimeSig } from '../core/model'
-import { effectiveTimeSig, readingOrder } from '../core/order'
+import { meters, readingOrder } from '../core/order'
 import { NOTATION, NOTATION_BLOCK } from '../notation/geometry'
 import { halfBox } from './techniques'
 
@@ -64,7 +64,7 @@ export function keySigWidth(k: number): number {
 const sameSig = (a: TimeSig, b: TimeSig) => a.num === b.num && a.den === b.den
 
 export function layoutTab(score: Score, width: number, opts: { slots?: boolean } = {}): TabLayout {
-  const refs = readingOrder(score)
+  const refs = readingOrder(score), sigs = meters(score), byId = new Map(score.measures.map(m => [m.id, m]))
   const sysH = systemHeight(score.tuning.length)
   const systems: System[] = []
   let sys: System | null = null
@@ -72,10 +72,10 @@ export function layoutTab(score: Score, width: number, opts: { slots?: boolean }
   const startX = TAB.clefWidth + keySigWidth(score.keySignature)
 
   refs.forEach((r, i) => {
-    const measure = score.measures.find(m => m.id === r.measureId)!
+    const measure = byId.get(r.measureId)!
     const beats = measure.voices[0]?.beats ?? []
-    const ts = effectiveTimeSig(score, i)
-    const showTimeSig = i === 0 || !sameSig(ts, effectiveTimeSig(score, i - 1))
+    const ts = sigs[i]!
+    const showTimeSig = i === 0 || !sameSig(ts, sigs[i - 1]!)
     const placementStart = i === 0 || refs[i - 1]!.placementId !== r.placementId
     const placementEnd = i === refs.length - 1 || refs[i + 1]!.placementId !== r.placementId
     const repeat = score.songOrder.find(p => p.id === r.placementId)?.repeat ?? 1

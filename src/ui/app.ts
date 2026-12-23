@@ -13,7 +13,7 @@ import { TUNINGS } from '../core/tuning'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
-import { renderTabSvg } from '../render/tabSvg'
+import { drawTab } from '../render/tabSvg'
 import { IMPORT_TYPES } from '../import/read'
 import { addTo } from '../import/song'
 import type { FetchPage } from '../io/fetchPage'
@@ -276,7 +276,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     cursor = { ...cursor, beat: Math.max(0, Math.min(cursor.beat, curBeats - 1)), string: Math.max(0, Math.min(cursor.string, score.tuning.length - 1)) }
     const width = Math.max(320, editor.clientWidth || 900)
     layout = layoutTab(score, width, { slots: true })
-    editor.innerHTML = renderTabSvg(score, layout, cursor)
+    drawTab(editor, score, layout, cursor)
 
     const ref = refs[cursor.ref]
     sidebar.render()

@@ -17,6 +17,13 @@ export function readingOrder(score: Score): MeasureRef[] {
   return refs
 }
 
+/** The meter of every bar in reading order: the same as effectiveTimeSig for each, in one go. */
+export function meters(score: Score): TimeSig[] {
+  const own = new Map(score.measures.map(m => [m.id, m.timeSignature]))
+  let now: TimeSig = { num: 4, den: 4 }
+  return readingOrder(score).map(r => { now = own.get(r.measureId) ?? now; return { ...now } })
+}
+
 export function effectiveTimeSig(score: Score, index: number): TimeSig {
   const refs = readingOrder(score)
   for (let i = Math.min(index, refs.length - 1); i >= 0; i--) {

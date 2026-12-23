@@ -1,9 +1,9 @@
 import type { Beat, Score } from '../core/model'
-import { effectiveTimeSig, readingOrder } from '../core/order'
+import { meters, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
 import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
-import { renderNotationSvg } from './notationSvg'
+import { notationSystems } from './notationSvg'
 import { placementMarks } from './sectionMarks'
 import { fretLabel, halfBox, renderTechniques } from './techniques'
 import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
@@ -26,13 +26,26 @@ function stem(beat: Beat, x: number, yTop: number): string {
   return s
 }
 
-export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | null): string {
-  const refs = readingOrder(score)
+export const renderTabSvg = (score: Score, layout: TabLayout, cursor: Cursor | null): string =>
+  `<svg class="tab" xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">${renderSystems(score, layout, cursor).map(s => `<g>${s}</g>`).join('')}</svg>`
+
+/** Draws into `el`. When the size is still the same only the lines that changed are replaced: a long song is a lot of picture. */
+export function drawTab(el: HTMLElement, score: Score, layout: TabLayout, cursor: Cursor | null): void {
+  const lines = renderSystems(score, layout, cursor), last = drawn.get(el), svg = el.querySelector('svg.tab')
+  if (svg && last && last.width === layout.width && last.height === layout.height && last.lines.length === lines.length && svg.children.length === lines.length) {
+    lines.forEach((line, i) => { if (line !== last.lines[i]) svg.children[i]!.innerHTML = line })
+  } else el.innerHTML = `<svg class="tab" xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">${lines.map(s => `<g>${s}</g>`).join('')}</svg>`
+  drawn.set(el, { width: layout.width, height: layout.height, lines })
+}
+const drawn = new WeakMap<HTMLElement, { width: number; height: number; lines: string[] }>()
+
+/** Tab and notation, line by line. */
+function renderSystems(score: Score, layout: TabLayout, cursor: Cursor | null): string[] {
+  const refs = readingOrder(score), sigs = meters(score), byId = new Map(score.measures.map(m => [m.id, m])), notation = notationSystems(score, layout, cursor)
   const strings = score.tuning.length
   const lastY = (strings - 1) * TAB.stringGap
-  let out = `<svg class="tab" xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}">`
-
-  for (const sys of layout.systems) {
+  return layout.systems.map((sys, i) => {
+    let out = ''
     const top = tabTop(sys)
     const yOf = (s: number) => top + s * TAB.stringGap
     const last = sys.measures[sys.measures.length - 1]
@@ -61,7 +74,7 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
       if (m.slot) out += `<g class="t-add${cursor?.ref === m.ref ? ' here' : ''}"><title>${m.slot.bar ? 'Add a bar' : 'Add a beat'}</title><rect x="${m.slot.x - 11}" y="${top - 8}" width="22" height="${lastY + 16}" rx="5"/><path d="M${m.slot.x - 4} ${top + lastY / 2}h8M${m.slot.x} ${top + lastY / 2 - 4}v8"/></g>`
       out += placementMarks(m, top, top + lastY, [top + lastY / 2 - TAB.stringGap, top + lastY / 2 + TAB.stringGap], m.ref === refs.length - 1)
       if (m.showTimeSig) {
-        const ts = effectiveTimeSig(score, m.ref)
+        const ts = sigs[m.ref]!
         const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
         out += `<text class="t-ts" x="${tx}" y="${top + lastY * 0.4}" text-anchor="middle">${ts.num}</text>`
         out += `<text class="t-ts" x="${tx}" y="${top + lastY * 0.9}" text-anchor="middle">${ts.den}</text>`
@@ -71,7 +84,7 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
     out += renderTechniques(score, sys, top, yOf)
     for (const bb of sys.beats) {
       const id = refs[bb.ref]!.measureId
-      const beat = score.measures.find(m => m.id === id)!.voices[0]!.beats[bb.beat]!
+      const beat = byId.get(id)!.voices[0]!.beats[bb.beat]!
       const isCur = !!cursor && cursor.ref === bb.ref && cursor.beat === bb.beat
       for (const n of beat.notes) {
         const y = yOf(n.string)
@@ -86,6 +99,6 @@ export function renderTabSvg(score: Score, layout: TabLayout, cursor: Cursor | n
       }
       out += stem(beat, bb.x, top + lastY + 10)
     }
-  }
-  return out + renderNotationSvg(score, layout, cursor) + '</svg>'
+    return out + notation[i]!
+  })
 }

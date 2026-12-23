@@ -1,5 +1,5 @@
 import type { Beat, Score } from '../core/model'
-import { effectiveTimeSig, readingOrder } from '../core/order'
+import { meters, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
 import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
@@ -35,12 +35,14 @@ function flagPath(x: number, y: number, up: boolean): string {
   return `<path class="n-flag" d="${d}"/>`
 }
 
-export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Cursor | null): string {
-  const refs = readingOrder(score)
-  const k = score.keySignature
-  let out = ''
+export const renderNotationSvg = (score: Score, layout: TabLayout, cursor: Cursor | null): string => notationSystems(score, layout, cursor).join('')
 
-  for (const sys of layout.systems) {
+/** The notation, line by line. */
+export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor | null): string[] {
+  const refs = readingOrder(score), sigs = meters(score), byId = new Map(score.measures.map(m => [m.id, m]))
+  const k = score.keySignature
+  return layout.systems.map(sys => {
+    let out = ''
     const top = staffTop(sys)
     const yOf = (step: number) => top + stepY(step)
     const last = sys.measures[sys.measures.length - 1]
@@ -73,14 +75,14 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
       const right = m.x + m.width
       out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
       out += placementMarks(m, top, top + STAFF_H, [top + 1.5 * lineGap, top + 2.5 * lineGap], m.ref === refs.length - 1)
-      const ts = effectiveTimeSig(score, m.ref)
+      const ts = sigs[m.ref]!
       if (m.showTimeSig) {
         const tx = m.x + TAB.measurePad / 2 + TIME_SIG_WIDTH / 2
         out += `<text class="n-ts" x="${tx}" y="${top + 2 * lineGap - 1}" text-anchor="middle">${ts.num}</text>`
         out += `<text class="n-ts" x="${tx}" y="${top + 4 * lineGap - 1}" text-anchor="middle">${ts.den}</text>`
       }
 
-      const measure = score.measures.find(mm => mm.id === refs[m.ref]!.measureId)!
+      const measure = byId.get(refs[m.ref]!.measureId)!
       const beats = measure.voices[0]?.beats ?? []
       const boxes = sys.beats.filter(b => b.ref === m.ref)
       const sounding = (b: Beat) => !b.rest && b.notes.length > 0
@@ -277,6 +279,6 @@ export function renderNotationSvg(score: Score, layout: TabLayout, cursor: Curso
         }
       }
     })
-  }
-  return out
+    return out
+  })
 }

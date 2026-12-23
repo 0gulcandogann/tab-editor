@@ -41,11 +41,8 @@ interface Placed { bb: BeatBox; beat: Beat }
 
 /** Every technique mark of one system. `top` is the top string's y. */
 export function renderTechniques(score: Score, sys: System, top: number, yOf: (s: number) => number): string {
-  const refs = readingOrder(score)
-  const beats: Placed[] = sys.beats.map(bb => {
-    const m = score.measures.find(x => x.id === refs[bb.ref]!.measureId)!
-    return { bb, beat: m.voices[0]!.beats[bb.beat]! }
-  })
+  const refs = readingOrder(score), here = new Set(sys.measures.map(m => refs[m.ref]!.measureId)), byId = new Map(score.measures.filter(m => here.has(m.id)).map(m => [m.id, m]))
+  const beats: Placed[] = sys.beats.map(bb => ({ bb, beat: byId.get(refs[bb.ref]!.measureId)!.voices[0]!.beats[bb.beat]! }))
   const sysRight = sys.measures.length ? sys.measures[sys.measures.length - 1]!.x + sys.measures[sys.measures.length - 1]!.width : 0
   const peak = top - ROWS.bendTip
   const vibY = top - ROWS.vibrato
