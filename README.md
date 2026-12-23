@@ -70,7 +70,7 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 
 ### New versions
 
-The desktop app asks GitHub once a day whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings › Updates*. The daily check can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
+The desktop app asks GitHub at every start, and every few hours while it is open, whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings › Updates*. Looking for new versions can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
 
 Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
 

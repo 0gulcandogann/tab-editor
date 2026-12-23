@@ -138,7 +138,7 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
     cleanups.push(u.subscribe(draw))
     // whoever opens this page wants to know
     if (u.state().is === 'unknown') void u.look()
-    return [status, setting('Look for new versions once a day', 'Asks GitHub which version is the newest. Nothing is downloaded before you say so.', toggle(u.isOn(), on => u.turn(on)))]
+    return [status, setting('Look for new versions', 'When the app starts, and every few hours. It asks GitHub which version is the newest; nothing is downloaded before you say so.', toggle(u.isOn(), on => u.turn(on)))]
   }
 
   function history(): HTMLElement[] {

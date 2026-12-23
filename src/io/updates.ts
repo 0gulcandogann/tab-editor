@@ -12,7 +12,9 @@ export interface Updater {
 }
 export const DOWNLOAD_PAGE = 'github.com/0gulcandogann/tab-editor/releases/latest'
 
-const KEY = 'tab-editor.updates', DAY = 24 * 60 * 60 * 1000
+const KEY = 'tab-editor.updates', HOUR = 60 * 60 * 1000, DAY = 24 * HOUR
+/** How long an open app waits before it looks again. */
+const AGAIN = 3 * HOUR
 interface Saved { off: boolean; asked: number; later: { version: string; at: number } | null }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -28,8 +30,8 @@ export function updateSettings(storage: Store, now: () => number = Date.now) {
   return {
     isOn: () => !load(storage).off,
     turn: (on: boolean) => save({ off: !on }),
-    /** at most once a day; a clock that was set back does not stop it for ever */
-    isDue() { const { off, asked } = load(storage), since = now() - asked; return !off && (since >= DAY || since < 0) },
+    /** whether an app that stays open should look again; a clock that was set back does not stop it for ever */
+    isDue() { const { off, asked } = load(storage), since = now() - asked; return !off && (since >= AGAIN || since < 0) },
     asked: () => save({ asked: now() }),
     lastAsked: () => load(storage).asked || null,
     later: (version: string) => save({ later: { version, at: now() } }),

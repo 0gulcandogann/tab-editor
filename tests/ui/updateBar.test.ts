@@ -18,12 +18,30 @@ async function bar(o: { update?: Update | null; canInstall?: boolean; fail?: boo
 }
 beforeEach(() => { localStorage.clear(); time = 1_000 * DAY })
 
-test('a new version is offered quietly at start, at most once a day', async () => {
+test('a new version is offered at every start, also on the same day', async () => {
   const a = await bar()
   expect(a.el.hidden).toBe(false); expect(a.el.textContent).toBe('tab.editor 9.0.0 is outUpdateLater')
-  expect((await bar()).asked.n).toBe(0)
-  time += DAY
-  expect((await bar()).asked.n).toBe(1)
+  a.b.stop()
+  const again = await bar(); expect(again.asked.n).toBe(1); expect(again.el.hidden).toBe(false)
+})
+test('while the app stays open it looks again every three hours, and only what is new is shown', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    let version: string | null = null, fail = false, n = 0
+    const el = document.createElement('div'); el.hidden = true
+    const b = mountUpdates(el, { storage: localStorage, notify: () => {}, beforeInstall: async () => {}, now: () => time, updater: { canInstall: async () => true, check: async () => { n++; if (fail) throw new Error('offline'); return version ? { version, install: async () => {} } : null } } })
+    const pass = async (hours: number) => { for (let i = 0; i < hours * 6; i++) { time += 600_000; vi.advanceTimersByTime(600_000); await tick(); await tick() } }
+    await tick(); await tick(); expect(n).toBe(1); expect(el.hidden).toBe(true)
+    await pass(2); expect(n).toBe(1)
+    version = '9.0.0'; await pass(1); expect(n).toBe(2); expect(el.hidden).toBe(false)
+    // a check without a connection takes nothing away that is known
+    fail = true; await pass(3); expect(n).toBe(3); expect(el.hidden).toBe(false); expect(b.state()).toMatchObject({ is: 'found', version: '9.0.0' })
+    fail = false; b.later(); await pass(6); expect(el.hidden).toBe(true)
+    await pass(72); expect(el.hidden).toBe(false)
+    b.turn(false); const was = n; await pass(6); expect(n).toBe(was)
+    b.turn(true); b.stop(); await pass(6); expect(n).toBe(was)
+  } finally { vi.useRealTimers() }
 })
 test('nothing new, or no connection, says nothing at start', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})

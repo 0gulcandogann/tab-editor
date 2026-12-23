@@ -20,11 +20,24 @@ export interface Updates {
 }
 interface Deps { updater: Updater; storage: Storage; notify(message: string): void; beforeInstall(): Promise<void>; now?(): number }
 
-export function createUpdates(deps: Deps): Updates & { start(): Promise<void>; popUp(): boolean } {
+export function createUpdates(deps: Deps): Updates & { start(): Promise<void>; stop(): void; popUp(): boolean } {
   const settings = updateSettings(deps.storage, deps.now), fns = new Set<() => void>()
-  let state: UpdateState = { is: 'unknown' }, update: Update | null = null, popUp = false
+  let state: UpdateState = { is: 'unknown' }, update: Update | null = null, popUp = false, timer: ReturnType<typeof setInterval> | undefined
   const set = (s: UpdateState) => { state = s; for (const fn of [...fns]) fn() }
 
+  /** Looks without saying so: with no connection everything stays as it was. */
+  async function lookQuietly() {
+    if (state.is === 'looking' || state.is === 'installing') return
+    settings.asked()
+    try {
+      const found = await deps.updater.check(), canInstall = found ? await deps.updater.canInstall() : false
+      // meanwhile the user may have asked, or started to install
+      if ((state as UpdateState).is === 'looking' || (state as UpdateState).is === 'installing') return
+      update = found
+      if (found && !settings.isQuiet(found.version)) popUp = true
+      set(found ? { is: 'found', version: found.version, canInstall } : { is: 'newest' })
+    } catch (e) { console.warn('update check failed', e instanceof Error ? e.message : String(e)) }
+  }
   async function look() {
     if (state.is === 'looking' || state.is === 'installing') return
     set({ is: 'looking' })
@@ -58,19 +71,20 @@ export function createUpdates(deps: Deps): Updates & { start(): Promise<void>; p
     turn: on => settings.turn(on),
     /** whether the pop-up may show: not again for a version the user has put off */
     popUp: () => popUp,
+    /** looks at every start, and again now and then while the app stays open */
     async start() {
-      if (!settings.isDue()) return
-      await look()
-      // at start nothing is said about having no connection
-      if (state.is === 'failed') { console.warn('update check failed', state.why); set({ is: 'unknown' }) }
-      if (state.is === 'found' && !settings.isQuiet(state.version)) { popUp = true; set(state) }
+      timer = setInterval(() => { if (settings.isDue()) void lookQuietly() }, 10 * 60 * 1000)
+      if (settings.isOn()) await lookQuietly()
     },
+    stop: () => clearInterval(timer),
   }
 }
 
 export interface UpdateBar extends Updates {
   /** looks now, and also says when there is nothing new */
   checkNow(): Promise<void>
+  /** the app is closed: no more looking */
+  stop(): void
 }
 export function mountUpdates(el: HTMLElement, deps: Deps): UpdateBar {
   const updates = createUpdates(deps)

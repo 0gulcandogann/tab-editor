@@ -801,9 +801,10 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     })
     const gear = $<HTMLElement>('[data-action="settings"]'), news = () => { const s = bar.state(); gear.classList.toggle('news', s.is === 'found'); gear.title = s.is === 'found' ? `${s.version} is out` : 'settings (Ctrl+,)' }
     signal.addEventListener('abort', bar.subscribe(news))
+    signal.addEventListener('abort', bar.stop)
     news()
     host.addBuiltinCommand('app.check-updates', 'Check for a new version', () => bar.checkNow())
-    host.addBuiltinCommand('app.toggle-updates', 'Turn the daily check for new versions on or off', () => { bar.turn(!bar.isOn()); toast(bar.isOn() ? 'New versions are looked for once a day.' : 'New versions are no longer looked for.') })
+    host.addBuiltinCommand('app.toggle-updates', 'Turn looking for new versions on or off', () => { bar.turn(!bar.isOn()); toast(bar.isOn() ? 'New versions are looked for when the app starts, and every few hours.' : 'New versions are no longer looked for.') })
   }
   if (deps.ai) { const ai = deps.ai; host.addBuiltinCommand('app.ai-settings', 'AI settings…', () => ai.openSettings()) }
 
