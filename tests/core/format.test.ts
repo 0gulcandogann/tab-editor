@@ -92,3 +92,19 @@ test('validateScore accepts a Score object and refuses the same things parseScor
   expect(() => validateScore(bad)).toThrow(FormatError)
   expect(() => validateScore('not an object')).toThrow(FormatError)
 })
+
+test('a file made to freeze the app is refused, and a huge name is cut', () => {
+  const s = JSON.parse(serializeScore(createScore())), m = s.measures[0]
+  const many = structuredClone(s)
+  for (let i = 0; i < 10_000; i++) { const c = structuredClone(m); c.id = `m${i}`; c.voices[0].beats[0].id = `b${i}`; many.measures.push(c); many.sections[0].measureIds.push(c.id) }
+  expect(() => parseScore(JSON.stringify(many))).toThrow('too long')
+  // few bars, played very often
+  const often = structuredClone(s)
+  for (let i = 0; i < 10_000; i++) often.songOrder.push({ id: `p${i}`, sectionId: often.sections[0].id, repeat: 1 })
+  expect(() => parseScore(JSON.stringify(often))).toThrow('too long')
+  const full = structuredClone(s)
+  for (let i = 0; i < 300_000; i++) full.measures[0].voices[0].beats.push({ id: `n${i}`, duration: { value: 64, dots: 0 }, rest: true, notes: [] })
+  expect(() => parseScore(JSON.stringify(full))).toThrow('too long')
+  s.sections[0].name = 'x'.repeat(100_000)
+  expect(parseScore(JSON.stringify(s)).sections[0]!.name).toHaveLength(300)
+})

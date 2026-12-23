@@ -8,6 +8,9 @@ export class FormatError extends Error {
 
 export const FILE_EXTENSION = '.tabe'
 export const FORMAT_VERSION = 1
+/** Far more than any song has. A file beyond this would only freeze the app, and again at every start. */
+const MAX_BARS = 10_000, MAX_BEATS = 300_000, MAX_NAME = 300
+const TOO_LONG = 'the song is too long to open'
 
 export function serializeScore(score: Score): string {
   return JSON.stringify(score, null, 2) + '\n'
@@ -103,20 +106,25 @@ export function validateScore(raw: unknown): Score {
   const tuning = arr(o.tuning, 'tuning').map(t => int(t, 'tuning', 0, 127))
   if (tuning.length < 1 || tuning.length > 10) fail('tuning must have 1 to 10 strings')
   const meta = isObj(o.meta) ? o.meta : {}
-  const measures = arr(o.measures, 'measures').map((m, i) => measure(m, i, tuning.length))
+  const list = arr(o.measures, 'measures')
+  if (list.length > MAX_BARS) fail(TOO_LONG)
+  const measures = list.map((m, i) => measure(m, i, tuning.length))
   const sections: Section[] = arr(o.sections, 'sections').map((v, i) => {
     const s = obj(v, `section ${i + 1}`)
     const measureIds = arr(s.measureIds, `section ${i + 1}: measures`).map(id => str(id, `section ${i + 1}: measure id`))
     if (measureIds.length === 0) fail(`section ${i + 1} has no measures`)
     const name = str(s.name, `section ${i + 1}: name`).trim()
     if (!name) fail(`section ${i + 1} has no name`)
-    return { id: str(s.id, `section ${i + 1}: id`), name, measureIds }
+    return { id: str(s.id, `section ${i + 1}: id`), name: name.slice(0, MAX_NAME), measureIds }
   })
   const songOrder: Placement[] = arr(o.songOrder, 'song order').map((v, i) => {
     const p = obj(v, `placement ${i + 1}`)
     return { id: str(p.id, `placement ${i + 1}: id`), sectionId: str(p.sectionId, `placement ${i + 1}: section`), repeat: int(p.repeat, `placement ${i + 1}: repeat`, 1, 16) }
   })
   if (songOrder.length === 0) fail('the song order is empty')
+  const lengths = new Map(sections.map(s => [s.id, s.measureIds.length]))
+  if (songOrder.reduce((n, p) => n + (lengths.get(p.sectionId) ?? 0), 0) > MAX_BARS) fail(TOO_LONG)
+  if (measures.reduce((n, m) => n + m.voices.reduce((k, v) => k + v.beats.length, 0), 0) > MAX_BEATS) fail(TOO_LONG)
 
   const ids = [...measures.map(m => m.id), ...sections.map(s => s.id), ...songOrder.map(p => p.id),
     ...measures.flatMap(m => m.voices.flatMap(v => v.beats.map(b => b.id)))]

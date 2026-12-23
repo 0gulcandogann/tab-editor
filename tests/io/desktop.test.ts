@@ -59,6 +59,15 @@ test('save with a path writes directly; without one it asks with name.tabe', asy
   expect(written).toEqual({ 'C:\\a\\x.tabe': 'A', 'D:/music/new song.tabe': 'B' })
 })
 
+test('a place that is not known to be chosen any more is asked for once, starting there', async () => {
+  const { bridge, written } = fakeBridge({ save: 'C:\\a\\x.tabe' }), real = bridge.invoke
+  let first = true
+  bridge.invoke = vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => { if (first) { first = false; throw 'not-chosen' } return real(cmd as 'write_text', args) }) as TauriBridge['invoke']
+  expect(await desktopFileIO(bridge).save('A', 'x.tabe', { path: 'C:\\a\\x.tabe' })).toEqual({ name: 'x.tabe', handle: { path: 'C:\\a\\x.tabe' } })
+  expect(bridge.save).toHaveBeenCalledWith({ defaultPath: 'C:\\a\\x.tabe', filters: [{ name: 'tab.editor song', extensions: ['tabe'] }] })
+  expect(written).toEqual({ 'C:\\a\\x.tabe': 'A' })
+})
+
 test('a failed write or read rejects with the system message, so the app shows Could not save', async () => {
   const { bridge } = fakeBridge({ failWrite: 'Access is denied. (os error 5)' })
   await expect(desktopFileIO(bridge).save('A', 'x.tabe', { path: 'C:\\ro.tabe' })).rejects.toThrow('Access is denied. (os error 5)')

@@ -86,14 +86,17 @@ fn known_folders() -> Vec<PathBuf> {
     dirs
 }
 
-/// The tool on PATH, or else in one of `extra`.
+/// The tool on PATH, or else in one of `extra`. Folders named relative to the current one do not count:
+/// that can be the folder of a song someone sent, with a program of the same name beside it.
 fn find_with(tool: &str, extra: &[PathBuf]) -> Option<PathBuf> {
-    if let Ok(p) = which::which(tool) {
-        return Some(p);
-    }
-    let dirs = std::env::join_paths(extra.iter().filter(|d| d.is_dir())).ok()?;
-    let cwd = std::env::current_dir().ok()?;
-    which::which_in(tool, Some(dirs), cwd).ok()
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    find_in(tool, std::env::split_paths(&path).chain(extra.iter().cloned()))
+}
+
+fn find_in(tool: &str, dirs: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let dirs: Vec<PathBuf> = dirs.filter(|d| d.is_absolute() && d.is_dir()).collect();
+    let root = dirs.first()?.clone();
+    which::which_in(tool, Some(std::env::join_paths(&dirs).ok()?), root).ok()
 }
 
 fn find(tool: &str) -> Option<PathBuf> {
@@ -193,19 +196,12 @@ fn workspace(images: &[Vec<u8>], schema: &Value) -> Result<(tempfile::TempDir, V
     Ok((dir, paths))
 }
 
-fn claude_prompt(prompt: &str, count: usize) -> String {
-    if count == 0 {
-        return prompt.to_string();
-    }
-    let names: Vec<String> = (1..=count).map(|i| format!("image-{i}.png")).collect();
-    format!("{prompt}\n\nThe images are the files {} in the current folder, in that order. Read each of them with the Read tool.", names.join(", "))
-}
-
 /// The Claude Code route, with `program` the tool to run (found on PATH in the app, a stand-in in tests).
-pub async fn run_claude_cli(program: &Path, model: Option<&str>, prompt: &str, images: &[Vec<u8>], schema: &Value, cancel: Arc<Notify>) -> Result<Value, String> {
-    let (dir, _) = workspace(images, schema)?;
+pub async fn run_claude_cli(program: &Path, model: Option<&str>, prompt: &str, images_b64: &[String], schema: &Value, cancel: Arc<Notify>) -> Result<Value, String> {
+    // an empty folder to run in: the pictures are in the message
+    let (dir, _) = workspace(&[], schema)?;
     let args = cli::claude_args(&schema.to_string(), model);
-    let result = match run_with_timeout(program, &args, Some(dir.path()), &claude_prompt(prompt, images.len()), RUN_TIMEOUT, cancel).await {
+    let result = match run_with_timeout(program, &args, Some(dir.path()), &cli::claude_message(prompt, images_b64), RUN_TIMEOUT, cancel).await {
         Err(e) => Err(run_error(e, CLAUDE_MISSING, "Claude Code", RUN_TIMEOUT)),
         // Claude Code's own message (e.g. "Not logged in") wins; stderr only when stdout says nothing
         Ok(out) => match cli::parse_claude_output(&out.stdout) {
@@ -240,7 +236,7 @@ async fn dispatch(args: &AiRunArgs, images: &[Vec<u8>], cancel: Arc<Notify>) -> 
     match (args.config.provider.as_str(), args.config.mode.as_str()) {
         ("claude", "cli") => {
             let program = find("claude").ok_or_else(|| CLAUDE_MISSING.to_string())?;
-            run_claude_cli(&program, model, &args.prompt, images, &args.schema, cancel).await
+            run_claude_cli(&program, model, &args.prompt, &args.images, &args.schema, cancel).await
         }
         ("openai", "cli") => {
             let program = find("codex").ok_or_else(|| CODEX_MISSING.to_string())?;
@@ -371,7 +367,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(1500)).await;
             c.notify_one();
         });
-        let e = run_claude_cli(&slow, None, "read", &[vec![1]], &serde_json::json!({}), cancel).await.unwrap_err();
+        let e = run_claude_cli(&slow, None, "read", &["AQ==".into()], &serde_json::json!({}), cancel).await.unwrap_err();
         assert_eq!(e, "Cancelled.");
         let ran_in = PathBuf::from(std::fs::read_to_string(tools.path().join("ran-in.txt")).unwrap().trim());
         assert!(ran_in.file_name().unwrap().to_string_lossy().starts_with("tab-editor-ai-"));
@@ -426,6 +422,13 @@ mod tests {
         }
         assert_eq!(find_with(name, &[dir.path().to_path_buf()]).map(|p| p.canonicalize().unwrap()), Some(file.canonicalize().unwrap()));
         assert_eq!(find_with(name, &[]), None);
+        // a relative folder on the search path is passed over, even when the tool is in it
+        let here = std::env::current_dir().unwrap();
+        let near = tempfile::Builder::new().prefix("near-").tempdir_in(&here).unwrap();
+        std::fs::copy(&file, near.path().join(file.file_name().unwrap())).unwrap();
+        let relative = PathBuf::from(near.path().file_name().unwrap());
+        assert!(relative.is_dir());
+        assert_eq!(find_in(name, [relative, PathBuf::from(".")].into_iter()), None);
     }
 
     #[tokio::test]
@@ -433,7 +436,7 @@ mod tests {
         let tools = tempfile::tempdir().unwrap();
         let schema = serde_json::json!({ "type": "object" });
         let ok = fake_claude(tools.path(), r#"{"type":"result","is_error":false,"structured_output":{"ok":true}}"#);
-        let v = run_claude_cli(&ok, None, "read", &[vec![1, 2, 3]], &schema, Arc::new(Notify::new())).await.unwrap();
+        let v = run_claude_cli(&ok, None, "read", &["AQID".into()], &schema, Arc::new(Notify::new())).await.unwrap();
         assert_eq!(v, serde_json::json!({ "ok": true }));
         let ran_in = std::fs::read_to_string(tools.path().join("ran-in.txt")).unwrap();
         let ran_in = PathBuf::from(ran_in.trim());
@@ -441,7 +444,7 @@ mod tests {
         assert!(!ran_in.exists(), "the workspace is gone after success");
 
         let bad = fake_claude(tools.path(), r#"{"type":"result","is_error":true,"result":"Not logged in"}"#);
-        let e = run_claude_cli(&bad, None, "read", &[vec![1]], &schema, Arc::new(Notify::new())).await.unwrap_err();
+        let e = run_claude_cli(&bad, None, "read", &["AQ==".into()], &schema, Arc::new(Notify::new())).await.unwrap_err();
         assert_eq!(e, "Claude Code: Not logged in");
         let ran_in = PathBuf::from(std::fs::read_to_string(tools.path().join("ran-in.txt")).unwrap().trim());
         assert!(!ran_in.exists(), "the workspace is gone after failure");

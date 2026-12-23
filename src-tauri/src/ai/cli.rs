@@ -3,14 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
-/// `claude -p` arguments: structured output, only the Read tool, no prompts, nothing saved.
+/// `claude -p` arguments: structured output, no tools at all, no prompts, nothing saved. A picture may
+/// hold any text, also instructions; without tools there is nothing it could make Claude Code do.
 pub fn claude_args(schema_json: &str, model: Option<&str>) -> Vec<String> {
     let mut a: Vec<String> = [
-        "-p", "--output-format", "json", "--json-schema", schema_json,
-        "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
-        // a read per image, then the answer: room for four frames
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", schema_json,
+        "--tools", "", "--permission-mode", "dontAsk",
+        // the answer, and room to put it right
         "--max-turns", "8", "--no-session-persistence", "--strict-mcp-config",
     ]
     .iter()
@@ -21,6 +22,16 @@ pub fn claude_args(schema_json: &str, model: Option<&str>) -> Vec<String> {
     }
     a
 }
+
+/// The message for `--input-format stream-json`: the pictures themselves, then the prompt.
+pub fn claude_message(prompt: &str, images_b64: &[String]) -> String {
+    let mut content: Vec<Value> = images_b64.iter().map(|b64| json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": b64 } })).collect();
+    content.push(json!({ "type": "text", "text": prompt }));
+    format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": content } }))
+}
+
+/// What Codex could do besides answering; none of it is needed to read a picture that is attached.
+const CODEX_OFF: [&str; 8] = ["shell_tool", "unified_exec", "view_image", "browser_use", "computer_use", "apps", "plugins", "tool_suggest"];
 
 /// `codex exec` arguments: read-only sandbox, nothing saved, images attached, answer to a file.
 pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<String> {
@@ -33,6 +44,10 @@ pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<St
         "-c".into(), "model_reasoning_effort=xhigh".into(),
         "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
     ];
+    for f in CODEX_OFF {
+        a.extend(["-c".to_string(), format!("features.{f}=false")]);
+    }
+    a.extend(["-c".to_string(), "web_search=\"disabled\"".into()]);
     for img in images {
         a.extend(["-i".to_string(), s(img)]);
     }
@@ -46,11 +61,12 @@ pub fn codex_args(tmp: &Path, images: &[PathBuf], model: Option<&str>) -> Vec<St
 /// Claude Code printed nothing that could be read as its JSON result.
 pub const CLAUDE_UNREADABLE: &str = "Claude Code sent output that could not be read.";
 
-/// The answer from `claude -p --output-format json`, or a message for the user.
+/// The answer from `claude -p --output-format stream-json` (its last `result` line), or a message for the user.
 pub fn parse_claude_output(stdout: &str) -> Result<Value, String> {
-    let whole = serde_json::from_str::<Value>(stdout.trim()).ok();
-    let out = whole
-        .or_else(|| stdout.lines().rev().find_map(|l| serde_json::from_str::<Value>(l.trim()).ok().filter(Value::is_object)))
+    let out = stdout
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str::<Value>(l.trim()).ok().filter(|v| v["type"] == "result"))
         .ok_or_else(|| CLAUDE_UNREADABLE.to_string())?;
     let result = out["result"].as_str().unwrap_or("").trim();
     if out["is_error"] == true {
@@ -76,15 +92,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claude_args_expose_only_read_and_never_bypass_permissions() {
+    fn claude_args_give_no_tools_and_never_bypass_permissions() {
         let a = claude_args(r#"{"type":"object"}"#, None);
         assert_eq!(a, [
-            "-p", "--output-format", "json", "--json-schema", r#"{"type":"object"}"#,
-            "--tools", "Read", "--allowedTools", "Read", "--permission-mode", "dontAsk",
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", r#"{"type":"object"}"#,
+            "--tools", "", "--permission-mode", "dontAsk",
             "--max-turns", "8", "--no-session-persistence", "--strict-mcp-config",
         ]);
         let joined = a.join(" ");
-        assert!(!joined.contains("dangerously") && !joined.contains("bypassPermissions") && !joined.contains("Bash"));
+        assert!(!joined.contains("dangerously") && !joined.contains("bypassPermissions") && !joined.contains("Bash") && !joined.contains("Read") && !joined.contains("allowedTools"));
         let with_model = claude_args("{}", Some("opus"));
         assert_eq!(&with_model[with_model.len() - 2..], ["--model", "opus"]);
     }
@@ -99,12 +115,33 @@ mod tests {
             "--ignore-user-config".into(),
             "-c".into(), "model_reasoning_effort=xhigh".into(),
             "-C".into(), s(tmp), "--output-schema".into(), s(&tmp.join("schema.json")), "-o".into(), s(&tmp.join("answer.json")),
+            "-c".into(), "features.shell_tool=false".into(), "-c".into(), "features.unified_exec=false".into(), "-c".into(), "features.view_image=false".into(),
+            "-c".into(), "features.browser_use=false".into(), "-c".into(), "features.computer_use=false".into(), "-c".into(), "features.apps=false".into(),
+            "-c".into(), "features.plugins=false".into(), "-c".into(), "features.tool_suggest=false".into(), "-c".into(), "web_search=\"disabled\"".into(),
             "-i".into(), s(&tmp.join("image-1.png")), "-i".into(), s(&tmp.join("image-2.png")),
             "-m".into(), "gpt-x".into(),
         ]);
         // no trailing "-": a greedy -i could take it as an image; Codex reads stdin when no prompt is given
         assert_ne!(a.last().map(String::as_str), Some("-"));
         assert!(!a.join(" ").contains("danger") && !a.join(" ").contains("yolo"));
+    }
+
+    #[test]
+    fn the_message_holds_the_pictures_and_stays_one_line() {
+        let line = claude_message("read\n\"this\"", &["QUJD".to_string()]);
+        assert_eq!(line.matches('\n').count(), 1);
+        let v: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(v["message"]["content"][0]["source"]["data"], "QUJD");
+        assert_eq!(v["message"]["content"][1]["text"], "read\n\"this\"");
+    }
+
+    #[test]
+    fn the_result_is_found_at_the_end_of_a_stream() {
+        let out = "{\"type\":\"system\",\"subtype\":\"init\"}\n{\"type\":\"assistant\",\"message\":{}}\n{\"type\":\"result\",\"is_error\":false,\"structured_output\":{\"a\":1}}\n";
+        assert_eq!(parse_claude_output(out).unwrap(), serde_json::json!({ "a": 1 }));
+        // something that comes after the result does not hide it, and a stream without one is no answer
+        assert_eq!(parse_claude_output(&format!("{out}{{\"type\":\"system\"}}\n")).unwrap(), serde_json::json!({ "a": 1 }));
+        assert_eq!(parse_claude_output("{\"type\":\"system\"}\n").unwrap_err(), CLAUDE_UNREADABLE);
     }
 
     #[test]

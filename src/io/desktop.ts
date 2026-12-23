@@ -19,6 +19,9 @@ const SONG: Filter = { name: 'tab.editor song', extensions: ['tabe'] }
 
 export { isDesktop } from './isDesktop'
 
+/** What the Rust side (files.rs) answers for a path that the user has not chosen in a dialog. */
+const NOT_CHOSEN = 'not-chosen'
+
 const basename = (path: string) => path.split(/[\\/]/).pop() || path
 /** Tauri commands reject with the OS message as a plain string; make it an Error. */
 async function call<T>(b: TauriBridge, cmd: Parameters<TauriBridge['invoke']>[0], args: Record<string, unknown>): Promise<T> {
@@ -40,11 +43,18 @@ export function desktopFileIO(bridge: TauriBridge): FileIO {
       return { name: basename(path), text, handle: { path } }
     },
     async save(text, name, handle?: FileRef) {
-      let path = handle && 'path' in handle ? handle.path : null
-      if (!path) {
-        path = await bridge.save({ defaultPath: withExt(name), filters: [SONG] })
-        if (!path) return null
+      const known = handle && 'path' in handle ? handle.path : null
+      if (known) {
+        try {
+          await call(bridge, 'write_text', { path: known, text })
+          return { name: basename(known), handle: { path: known } }
+        } catch (e) {
+          // remembered by an older version of the app: the user confirms the place once
+          if ((e as Error).message !== NOT_CHOSEN) throw e
+        }
       }
+      const path = await bridge.save({ defaultPath: known ?? withExt(name), filters: [SONG] })
+      if (!path) return null
       await call(bridge, 'write_text', { path, text })
       return { name: basename(path), handle: { path } }
     },
@@ -60,11 +70,10 @@ export function desktopFileIO(bridge: TauriBridge): FileIO {
 
 /** The real bridge, loaded on demand. */
 export async function tauriBridge(): Promise<TauriBridge> {
-  const [{ invoke }, dialog] = await Promise.all([import('@tauri-apps/api/core'), import('@tauri-apps/plugin-dialog')])
-  const one = (r: string | string[] | null) => (Array.isArray(r) ? (r[0] ?? null) : r)
+  const { invoke } = await import('@tauri-apps/api/core')
   return {
-    open: async o => one(await dialog.open({ multiple: false, directory: false, filters: o.filters })),
-    save: o => dialog.save(o),
+    open: o => invoke<string | null>('pick_open', { filters: o.filters }),
+    save: o => invoke<string | null>('pick_save', { name: o.defaultPath, filters: o.filters }),
     invoke: (cmd, args) => invoke(cmd, args),
   }
 }

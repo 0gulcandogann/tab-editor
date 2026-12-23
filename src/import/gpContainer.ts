@@ -2,8 +2,8 @@
 import { ImportError } from './song'
 
 const DAMAGED = 'The file is damaged or not complete.'
-/** No song is this large; a file that says so is damaged or made to fill the memory. */
-const MAX_XML = 80_000_000
+/** Ten times the largest real song seen; a file that unpacks to more is damaged or made to fill the memory. */
+const MAX_XML = 20_000_000
 const ascii = (b: Uint8Array, from: number, len: number) => String.fromCharCode(...b.subarray(from, from + len))
 
 /** The song's XML from a .gp or .gpx file, or null when it is neither. */

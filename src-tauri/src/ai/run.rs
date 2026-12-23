@@ -36,11 +36,17 @@ pub fn command(program: &Path) -> Command {
     cmd
 }
 
+/// A program of Windows itself, by its full path.
+#[cfg(windows)]
+fn system32(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("System32").join(name)
+}
+
 async fn kill_tree(child: &mut tokio::process::Child) {
     #[cfg(windows)]
     if let Some(pid) = child.id() {
         // a .cmd shim starts node, which starts the tool: end the whole tree
-        let _ = command(Path::new("taskkill"))
+        let _ = command(&system32("taskkill.exe"))
             .args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())

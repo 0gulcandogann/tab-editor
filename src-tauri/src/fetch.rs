@@ -15,14 +15,23 @@ fn is_public(ip: IpAddr) -> bool {
         IpAddr::V4(a) => {
             let o = a.octets();
             !(a.is_private() || a.is_loopback() || a.is_link_local() || a.is_unspecified() || a.is_broadcast()
-                || a.is_multicast() || a.is_documentation() || o[0] == 0 || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] >= 240)
+                || a.is_multicast() || a.is_documentation() || o[0] == 0 || (o[0] == 192 && o[1] == 0 && o[2] == 0) || (o[0] == 198 && (o[1] & 0xfe) == 18) || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] >= 240)
         }
         IpAddr::V6(a) => {
-            if let Some(v4) = a.to_ipv4_mapped() {
-                return is_public(IpAddr::V4(v4));
-            }
             let s = a.segments();
-            !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80)
+            // an IPv4 address in another form must be public itself: mapped, compatible, NAT64, 6to4
+            let v4 = |hi: u16, lo: u16| IpAddr::V4(std::net::Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8));
+            if s[..5] == [0; 5] && (s[5] == 0xffff || s[5] == 0) && !a.is_loopback() && !a.is_unspecified() {
+                return is_public(v4(s[6], s[7]));
+            }
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_public(v4(s[6], s[7]));
+            }
+            if s[0] == 0x2002 {
+                return is_public(v4(s[1], s[2]));
+            }
+            !(a.is_loopback() || a.is_unspecified() || a.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xff80) == 0xfe80 // link-local and the old site-local
+                || (s[0] == 0x64 && s[1] == 0xff9b) || (s[0] == 0x2001 && (s[1] == 0 || s[1] == 0xdb8)) || s[0] == 0x100)
         }
     }
 }
@@ -98,11 +107,12 @@ mod tests {
     fn only_https_to_public_addresses() {
         assert!(refused("http://example.com/").contains("https"));
         assert!(refused("https://me:pw@example.com/").contains("https"));
-        for link in ["https://127.0.0.1/", "https://10.0.0.5/x", "https://192.168.1.1/", "https://169.254.169.254/latest", "https://[::1]/", "https://[fd00::1]/", "https://[::ffff:10.0.0.1]/", "https://0.0.0.0/", "https://localhost/"] {
+        for link in ["https://127.0.0.1/", "https://10.0.0.5/x", "https://192.168.1.1/", "https://169.254.169.254/latest", "https://[::1]/", "https://[fd00::1]/", "https://[::ffff:10.0.0.1]/", "https://0.0.0.0/", "https://localhost/", "https://[64:ff9b::a00:1]/", "https://[2002:c0a8:101::1]/", "https://[::7f00:1]/", "https://[2001::1]/", "https://[fec0::1]/", "https://198.18.0.1/", "https://192.0.0.1/", "https://2130706433/", "https://0x7f.1/"] {
             assert!(refused(link).contains("private"), "{link}");
         }
         assert!(is_public("93.184.216.34".parse().unwrap()));
         assert!(is_public("2606:4700::1111".parse().unwrap()));
+        assert!(is_public("64:ff9b::5db8:d822".parse().unwrap()));
     }
 
     #[test]
