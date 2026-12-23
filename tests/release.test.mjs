@@ -28,6 +28,6 @@ test('the workflows use only pinned actions, and the signing key only in the job
     const y = readFileSync(`.github/workflows/${f}.yml`, 'utf8')
     for (const [, ref] of y.matchAll(/uses: \S+@(\S+)/g)) expect(ref).toMatch(/^[0-9a-f]{40}$/)
   }
-  const [build, release] = readFileSync('.github/workflows/desktop.yml', 'utf8').split(/\n  release:\n/)
+  const [build, release] = readFileSync('.github/workflows/desktop.yml', 'utf8').split(/\r?\n  release:\r?\n/)
   expect(build).not.toContain('secrets.'); expect(release).toContain('secrets.TAURI_SIGNING_PRIVATE_KEY'); expect(release).not.toContain('tauri build')
 })
