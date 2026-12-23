@@ -123,7 +123,7 @@ Good to know:
 - A page that comes back later is read once, and so is a video that starts over while you record. The later pictures start switched off.
 - A picture that cannot be read leaves one empty bar, and the panel says which moment it was. **Read … again** retries only that one.
 - Up to 10 minutes of video and 40 pictures at a time.
-- Screen recording has only been tried on Windows so far.
+- Screen recording works on Windows and macOS. On Linux it has not been tried yet; if it does not work there, drop the video file instead.
 
 ## Tab from a screenshot
 
