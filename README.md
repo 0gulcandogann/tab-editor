@@ -45,7 +45,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Files.** Songs are saved as `.tabe` files (plain JSON). Your work is also kept automatically, so closing the window or reloading the page loses nothing.
 - **Import** of Guitar Pro files (3 to 8) and text tab. See [Import](#import-guitar-pro-and-text-tab).
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
-- **Earlier versions.** While you edit and save, earlier versions of a song are kept on your computer. Look at one in *Settings › History* and go back to it with a click; what you had until then is kept too.
+- **Earlier versions.** While you edit and save, earlier versions of a song are kept on your computer. Look at one in *Settings*, under *Earlier versions*, and go back to it with a click; what you had until then is kept too.
 - **Light and dark themes**, or the same as your system.
 - **Tab from a video or a screenshot** (desktop app). Record your screen, drop a video or paste a screenshot, and the tab written in it becomes a new section that you can edit. See [how it works](#tab-from-a-video).
 - **Room for the tab.** Resize the side panels, or hide them with one click.
@@ -71,7 +71,7 @@ Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/r
 
 ### New versions
 
-The desktop app asks GitHub at every start, and every few hours while it is open, whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings › Updates*. Looking for new versions can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
+The desktop app asks GitHub at every start, and every few hours while it is open, whether there is a newer version. If there is, an orange note at the bottom offers it; nothing is downloaded before you click *Update*, and your song is still there afterwards. Every update is signed, and the app refuses any other. If you pressed *Later*, the new version waits in *Settings*, under *New versions*. Looking for new versions can be turned off there too. The Linux `.deb` only tells you: get the new one from the release page.
 
 Versions before 0.8.0 cannot do this yet, so install 0.8.0 by hand once.
 

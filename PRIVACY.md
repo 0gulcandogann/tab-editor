@@ -16,7 +16,7 @@ Your songs, riffs, earlier versions, videos and recordings stay on your computer
 
 As with any request on the internet, the other side sees your IP address.
 
-**Turning it off.** The first line is the only one that happens without a click. Switch it off with *Look for new versions* in *Settings › Updates*. The others happen only when you ask for them, and everything except reading tab from pictures and opening links works without the internet.
+**Turning it off.** The first line is the only one that happens without a click. Switch it off with *Look for new versions* in *Settings*, under *New versions*. The others happen only when you ask for them, and everything except reading tab from pictures and opening links works without the internet.
 
 **On Windows**, the app is shown with Microsoft Edge WebView2, which is part of Windows 11 and most Windows 10 computers. If it is missing, the installer downloads it from Microsoft. WebView2 is a Microsoft component and follows Microsoft's own privacy statement.
 

@@ -74,9 +74,14 @@ export function pngScale(width: number, height: number, wanted = 2): number {
   return Math.min(wanted, 16384 / width, 16384 / height, Math.sqrt(16_000_000 / (width * height)))
 }
 
+const MARGIN = 28
 /** A self-contained SVG of the score in the light theme, without cursor or selection. */
 export function standaloneSvg(score: Score, width = 1000): string {
-  return withStyle(score, renderTabSvg(score, layoutTab(score, width), null))
+  // the lines reach to both edges: a picture needs some paper around them
+  const inner = layoutTab(score, width - 2 * MARGIN), h = inner.height + MARGIN
+  return withStyle(score, renderTabSvg(score, inner, null))
+    .replace(/width="[\d.]+" height="[\d.]+" viewBox="[^"]*"/, `width="${width}" height="${h}" viewBox="${-MARGIN} ${-MARGIN / 2} ${width} ${h}"`)
+    .replace('<rect width="100%"', `<rect x="${-MARGIN}" y="${-MARGIN / 2}" width="100%"`)
 }
 
 /** Rasterizes an SVG string to a PNG blob (browser only). */

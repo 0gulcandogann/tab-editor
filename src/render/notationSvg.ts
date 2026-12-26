@@ -129,7 +129,7 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         if (linked) out += `<text class="s-linked" x="${r(m.x + 1 + name.length * wide + 5)}" y="${r(labelY)}">⛓</text>`
       }
       out += `<text class="n-measure" x="${r(m.x + 1)}" y="${r(numY)}"${cursor ? ` data-ref="${m.ref}"` : ''}>${m.ref + 1}</text>`
-      if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${r(right - 1)}" y="${r(numY)}" text-anchor="end">×${m.repeat}</text>`
+      if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${r(right - 13)}" y="${r(numY)}" text-anchor="end">×${m.repeat}</text>`
 
       // beats
       let tupletRun: Drawn[] = []

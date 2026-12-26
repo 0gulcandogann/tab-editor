@@ -62,7 +62,9 @@ export function describeStatus(s: AiSettings, raw: RawStatus): AiStatus {
     return { ready: set, label, problem: set ? null : NO_KEY }
   }
   const version = s.provider === 'claude' ? raw.claudeCli : raw.codexCli
-  const label = `${name} · subscription${version ? ` (${TOOL_NAME[s.provider]} ${version})` : ''}`
+  // the tool says "3.1.0 (Claude Code)" itself
+  const number = version?.replace(/\s*\(.*\)\s*$/, '')
+  const label = `${name} · subscription${version ? ` (${TOOL_NAME[s.provider]} ${number})` : ''}`
   if (!version) return { ready: false, label, problem: CLI_MISSING[s.provider] }
   if (s.provider === 'openai' && raw.codexSignedIn === false) return { ready: false, label, problem: CODEX_SIGNED_OUT }
   return { ready: true, label, problem: null }

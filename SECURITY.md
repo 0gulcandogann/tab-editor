@@ -20,7 +20,7 @@ There is no account, no tracking and no statistics. The full list is in [PRIVACY
 
 | When | What is sent | To |
 |---|---|---|
-| At start and every few hours, unless turned off in *Settings › Updates* | A request for the newest version number | GitHub |
+| At start and every few hours, unless turned off in *Settings*, under *New versions* | A request for the newest version number | GitHub |
 | When you press *Read tab* | The pictures of the tab you see in the list, and the reading instructions | The provider you chose, Anthropic or OpenAI, with your own account |
 | When you open a link in *Import* | A request for that page | That site |
 | When the Windows installer finds no WebView2, the component that shows the window | A request to download it | Microsoft |

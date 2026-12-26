@@ -29,7 +29,7 @@ test('settings default to Claude through the subscription and are stored without
 test('status reports ready for claude cli when Claude Code is found, with the version in the label', async () => {
   const { invoke } = fakeInvoke(status({ claudeCli: '3.1.0 (Claude Code)' }))
   const s = await desktopAi(invoke, memory(), () => {}).status()
-  expect(s).toEqual({ ready: true, label: 'Claude · subscription (Claude Code 3.1.0 (Claude Code))', problem: null })
+  expect(s).toEqual({ ready: true, label: 'Claude · subscription (Claude Code 3.1.0)', problem: null })
 })
 
 test('status for a missing CLI is not ready and carries the install hint', async () => {
