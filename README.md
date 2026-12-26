@@ -69,7 +69,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 
 All of them are on the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest) page, under *Assets*. The other files there (`.sig`, `latest.json`, `.app.tar.gz`) are for the app's own updates; you do not need them.
 
-The apps are not code-signed yet (see the [code signing policy](#code-signing-policy)). That is why Windows and macOS warn you the first time; the steps below show how to get past it.
+The apps are not code-signed (see the [code signing policy](#code-signing-policy)). That is why Windows and macOS warn you the first time; the steps below show how to get past it.
 
 ### Install on Windows
 
@@ -316,21 +316,16 @@ To write a plugin, see [docs/plugins.md](docs/plugins.md).
 
 ## Code signing policy
 
-The Windows installer is **not signed yet**. The project wants to use the free service for open-source projects: code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). This section will say so when the first signed version is out.
+The installers are **not code-signed**. A certificate costs money every year, and this is a free hobby project. That is why Windows and macOS warn at the first start; [the steps above](#download) show how to get past it.
 
-These rules apply to every release:
+What you can rely on instead:
 
 - Installers are built only by [GitHub Actions](https://github.com/0gulcandogann/tab-editor/actions/workflows/desktop.yml), from a version tag in this repository. Nothing built on somebody's own computer is published.
-- Only tab.editor itself is signed, never programs of others.
-- Every release is approved by hand before it is signed and published.
+- Every release is checked and approved by hand by [the maintainer](https://github.com/0gulcandogann) before it is published.
+- The [release page](https://github.com/0gulcandogann/tab-editor/releases) shows a SHA-256 checksum for each file, so you can compare what you downloaded.
+- Updates inside the app are signed with the project's own key, and the app refuses any other.
 
-| Role | Who |
-|---|---|
-| Author | [0gulcandogann](https://github.com/0gulcandogann) |
-| Reviewer: checks every change that comes from someone else | [0gulcandogann](https://github.com/0gulcandogann) |
-| Approver: approves every release | [0gulcandogann](https://github.com/0gulcandogann) |
-
-**Privacy:** the app looks on GitHub for a newer version, which can be turned off. Apart from that it sends nothing to other systems unless you ask it to. See the [privacy policy](PRIVACY.md).
+What the app sends over the internet is in the [privacy policy](PRIVACY.md).
 
 ## Contributing
 
