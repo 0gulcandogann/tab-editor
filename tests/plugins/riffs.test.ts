@@ -86,6 +86,17 @@ test('the panel keeps a section or the selected bars, adds them, renames, delete
   expect(p.box.querySelectorAll('.riff')).toHaveLength(1)
   p.stop()
 })
+test('Enter or Escape without a change just closes the name box', async () => {
+  for (const key of ['Enter', 'Escape']) {
+    const p = await open(memoryRiffs())
+    await p.click('Keep this section')
+    p.box.querySelector('input.riff-name')!.dispatchEvent(new KeyboardEvent('keydown', { key }))
+    await wait()
+    expect(p.box.querySelector('input.riff-name')).toBeNull()
+    expect(p.box.querySelector('.riff-name')!.textContent).toBe('Chorus')
+    p.stop()
+  }
+})
 test('bars without notes are not kept', async () => {
   const p = await open(memoryRiffs(), run(createScore(), [{ type: 'addSection', sectionId: 'C', name: 'Chorus', measureId: 'c1', placementId: 'pc', at: 1 }]))
   await p.click('Keep this section')
