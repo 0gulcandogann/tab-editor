@@ -37,7 +37,7 @@ const TIME_PRESETS = ['2/4', '3/4', '4/4', '5/4', '6/4', '3/8', '5/8', '6/8', '7
 /** Major key names for key signatures -7..7. */
 const KEY_NAMES = ['Cb', 'Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#']
 
-/** The tools, in groups: length, how notes connect and move, how a note sounds, tie and rest. */
+/** The tools, in groups: length, tie and rest, the common techniques, the rarer ones, how a note sounds. */
 const TOOLS: { key: string; label: string; name: string }[][] = [
   [
     { key: '=', label: 'longer', name: 'Longer note' },
@@ -46,27 +46,29 @@ const TOOLS: { key: string; label: string; name: string }[][] = [
     { key: 't', label: '3 triplet', name: 'Triplet' },
   ],
   [
+    { key: 'l', label: '⌒ tie', name: 'Tie to the previous note' },
+    { key: 'r', label: 'rest', name: 'Rest' },
+  ],
+  [
     { key: 'p', label: 'PM', name: 'Palm mute' },
     { key: 'h', label: 'h/p', name: 'Hammer-on or pull-off' },
     { key: 's', label: '/ slide', name: 'Slide' },
     { key: 'b', label: 'b bend', name: 'Bend: press again for another amount' },
     { key: 'v', label: '~ vib', name: 'Vibrato' },
-    { key: 'shift+v', label: 'tr trill', name: 'Trill: type the other fret' },
+  ],
+  [
     { key: 'a', label: '♪ grace', name: 'Grace note: type its fret; again for a slide' },
+    { key: 'shift+v', label: 'tr trill', name: 'Trill: type the other fret' },
     { key: 'shift+h', label: 'T tap', name: 'Tapping' },
+    { key: 'm', label: '≡ tremolo', name: 'Tremolo picking: press again for another speed' },
+    { key: 'w', label: '∨ bar', name: 'Whammy bar: press again for another move' },
   ],
   [
     { key: 'x', label: 'x dead', name: 'Dead note' },
     { key: 'g', label: '( ) ghost', name: 'Ghost note' },
     { key: 'i', label: 'let ring', name: 'Let ring' },
-    { key: 'n', label: '‹ › harmonic', name: 'Natural harmonic' },
-    { key: 'shift+n', label: 'P.H. pinch', name: 'Pinch harmonic' },
-    { key: 'm', label: '≡ tremolo', name: 'Tremolo picking: press again for another speed' },
-    { key: 'w', label: '∨ bar', name: 'Whammy bar: press again for another move' },
-  ],
-  [
-    { key: 'l', label: '⌒ tie', name: 'Tie to the previous note' },
-    { key: 'r', label: 'rest', name: 'Rest' },
+    { key: 'n', label: 'N.H.', name: 'Natural harmonic' },
+    { key: 'shift+n', label: 'P.H.', name: 'Pinch harmonic' },
   ],
 ]
 /** What the note and the beat under the cursor have, by tool. */
