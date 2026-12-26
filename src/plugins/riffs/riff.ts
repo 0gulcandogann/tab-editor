@@ -1,4 +1,5 @@
 /** A riff is a small song with one section. These make one out of bars, and put one into a song. */
+import { stringsNeeded } from '../../core/edits'
 import { createScore, newId, type Measure, type Score } from '../../core/model'
 import { meters, readingOrder } from '../../core/order'
 import type { Edit } from '../api'
@@ -29,10 +30,12 @@ export function riffEdits(score: Score, riff: Score, name: string, after: string
     const section = score.sections[0]!
     return { sectionId: section.id, edits: [
       { type: 'setTuning', tuning: riff.tuning }, { type: 'setKeySignature', keySignature: riff.keySignature },
-      { type: 'replaceMeasures', sectionId: section.id, from: 0, count: 1, pasteId: newId(), measures }, { type: 'renameSection', sectionId: section.id, name },
+      { type: 'replaceMeasures', sectionId: section.id, from: 0, count: 1, pasteId: newId(), measures },
+      // a name the user gave it stays
+      ...(/^Riff \d+$/.test(section.name) ? [{ type: 'renameSection' as const, sectionId: section.id, name }] : []),
     ] }
   }
-  const strings = 1 + Math.max(-1, ...measures.flatMap(m => m.voices.flatMap(v => v.beats.flatMap(b => b.notes.map(n => n.string)))))
+  const strings = stringsNeeded(measures.flatMap(m => m.voices.flatMap(v => v.beats)))
   if (strings > score.tuning.length) throw new Error(`"${name}" uses ${strings} strings; this song has ${score.tuning.length}.`)
   const at = after === null ? -1 : score.songOrder.findIndex(p => p.id === after), sectionId = newId()
   return { sectionId, edits: [

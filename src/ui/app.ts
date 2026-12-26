@@ -5,12 +5,12 @@ import { closePopup, openFrets, openMenu, type MenuItem } from './scoreMenu'
 import { createStore, type Store } from '../core/store'
 import { createScore, newId, type Beat, type Duration, type DurationValue, type Measure, type Note, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
-import { bendLabel, MAX_FRET, whammyLabel, type Edit } from '../core/edits'
+import { bendLabel, MAX_FRET, stringsNeeded, whammyLabel, type Edit } from '../core/edits'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
 import { browserFileIO, type FileIO, type FileRef } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
-import { forgetTuning, keepTuning, nameOfTuning, ownTunings, sameTuning, spellTuning, tuningByName, tuningOptions } from './tunings'
+import { forgetTuning, keepTuning, nameOfTuning, OWN, ownTunings, sameTuning, spellTuning, tuningByName, tuningOptions } from './tunings'
 import { openTuning } from './tuningDialog'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
@@ -140,8 +140,6 @@ export interface App {
 export const UNTITLED = 'untitled.tabe'
 const PASTE_WAIT_MS = 250
 const NEW_TUNING = 'tab-editor.new-tuning'
-/** the entry of the tuning list that opens the window */
-const OWN = '+own'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
@@ -574,6 +572,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const score = store.get()
     if (k === 'v') {
       if (!clipboard) return
+      const need = stringsNeeded('bars' in clipboard ? clipboard.bars.flatMap(m => m.voices.flatMap(v => v.beats)) : clipboard.beats)
+      if (need > score.tuning.length) { toast(`The copied notes need ${need} strings; this song has ${score.tuning.length}.`); return }
       if ('bars' in clipboard) { const r = pasteEdits(score, cursor, clipboard.bars, newId()); if (r) edit(r.edits, r.cursor); return }
       const again = pasted?.score === score && pasted.ref === cursor.ref && pasted.beat === cursor.beat && !beatRange(cursor) && !selectedRange(cursor)
       const r = pasteBeats(score, cursor, clipboard.beats, again)
@@ -603,7 +603,10 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     return true
   }
 
+  /** a window is open that has the keyboard to itself */
+  const covered = () => !!root.querySelector('[aria-modal="true"]')
   document.addEventListener('keydown', e => {
+    if (covered()) return
     const target = e.target
     if (target instanceof Element && target.closest('select, input, textarea, [contenteditable="true"]')) return
     const ctrl = e.ctrlKey || e.metaKey
@@ -635,7 +638,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   window.addEventListener('paste', () => clearTimeout(noPaste), { signal, capture: true })
   signal.addEventListener('abort', () => clearTimeout(noPaste))
   document.addEventListener('paste', e => {
-    if (e.defaultPrevented) return
+    if (e.defaultPrevented || covered()) return
     const target = e.target
     if (target instanceof Element && target.closest('select, input, textarea, [contenteditable="true"]')) return
     e.preventDefault()
@@ -758,14 +761,14 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   /** Why the song cannot have this tuning, or null when it has it now. */
   function setTuning(tuning: number[]): string | null {
-    const used = 1 + Math.max(-1, ...store.get().measures.flatMap(m => m.voices.flatMap(v => v.beats.flatMap(b => b.notes.map(n => n.string)))))
+    const used = stringsNeeded(store.get().measures.flatMap(m => m.voices.flatMap(v => v.beats)))
     if (used > tuning.length) return `There are notes on string ${used}, and this tuning has ${tuning.length} strings. Move or clear those notes first.`
     if (!sameTuning(tuning, store.get().tuning)) store.apply([{ type: 'setTuning', tuning }])
     return null
   }
   function ownTuning() {
     pending = null
-    const tuning = store.get().tuning, name = nameOfTuning(localStorage, tuning), mine = name !== undefined && !(name in TUNINGS)
+    const tuning = store.get().tuning, name = nameOfTuning(localStorage, tuning), mine = name !== undefined && !Object.hasOwn(TUNINGS, name)
     openTuning(root.querySelector<HTMLElement>('.app')!, {
       tuning, ...(mine ? { name, forget: () => { forgetTuning(localStorage, name); render() } } : {}),
       use(t, n) {

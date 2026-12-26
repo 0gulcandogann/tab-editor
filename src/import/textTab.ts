@@ -112,11 +112,17 @@ function marks(text: string, string: number): Mark[] {
     const near = last()?.end === i ? last()! : null
     const ahead = text.slice(i, i + 12)
     if (!near && c === 'g') { // g5h7 or g5/7: a grace note
-      const g = /^g(\d{1,2})([h/])(?=\d|x)/i.exec(ahead)
+      const g = /^g(\d{1,2})([h/])(?=\d|x|t\d|[(<[]\d)/i.exec(ahead)
       if (g && Number(g[1]) <= MAX_FRET) { grace = { fret: Number(g[1]), ...(g[2] === '/' ? { slide: true } : {}) }; i += g[0].length; continue }
     }
-    if (!near && c === 't' && /^t[\d[<(]/.test(ahead)) { tap = true; i++; continue }
+    if (!near && (c === 't' || c === 'T') && /^t[\d[<(]/i.test(ahead)) { tap = true; i++; continue }
     if (near && /^ph(?!\d)/i.test(ahead)) { near.note.pinch = true; delete near.note.harmonic; i = near.end = i + 2; continue }
+    if (near && /^[hp/]-(?:[\dx(<[]|[gt]\d)/i.test(ahead)) { // 7h-9, as our own export writes it: on to the next note
+      if (c === '/') near.note.slide = 'to-next'
+      else near.note.hammerPull = true
+      i = near.end = i + 1
+      continue
+    }
     if (near) {
       const trill = /^tr\(?(\d{1,2})\)?/i.exec(ahead), picked = /^tp(8|16|32)/i.exec(ahead), bar = /^w\(([+-])(\d{0,2})([¼½¾]?)\)(r?)/i.exec(ahead)
       const end = (trill ?? picked ?? bar)?.[0].length
@@ -149,7 +155,7 @@ function marks(text: string, string: number): Mark[] {
     }
     else if (near && (c === '~' || c === 'v' || c === 'V')) { near.note.vibrato = true; near.end = i + 1 }
     else if (c === '/' || c === '\\') {
-      const next = /\d/.test(text[i + 1] ?? '')
+      const next = /^(?:\d|[gt]\d|[(<[]\d)/i.test(text.slice(i + 1))
       if (near && !next) near.note.slide = 'out'
       else if (!near && next) slideIn = true
     }
@@ -230,8 +236,13 @@ const STANDARD = TUNINGS['Standard E']!, PITCH: Record<string, number> = { c: 0,
 /** How many semitones below E a note name is. */
 const belowE = (name: string) => (4 - PITCH[name[0]!.toLowerCase()]! - (/[#♯]/.test(name[1] ?? '') ? 1 : name[1] ? -1 : 0) + 12) % 12
 
-/** Tab with four or five strings is taken for a bass. */
 const bassOf = (strings: number) => (strings === 4 ? [43, 38, 33, 28] : strings === 5 ? [43, 38, 33, 28, 23] : undefined)
+/** Names (high → low) as a tuning. Four or five strings a fourth apart, the lowest maybe dropped, are a bass; others are the high strings of something else. */
+function named(names: string[]): number[] | null {
+  const plain = tuningFromNames(names), gaps = plain?.slice(1).map((t, i) => (plain[i]! - t + 120) % 12) ?? []
+  const bass = gaps.every((g, i) => g === 5 || (g === 7 && i === gaps.length - 1))
+  return bass ? tuningFromNames(names, bassOf(names.length)) : plain
+}
 
 function tuningOf(text: string): number[] | null {
   // the strings themselves, in brackets or alone, say more than any name
@@ -240,7 +251,7 @@ function tuningOf(text: string): number[] | null {
     // more may follow: "E A D G B E   key: D major"
     const tight = /^(?:[A-Ga-g][#b♯♭]? ?){4,8}(?![A-Za-z#])/.exec(part.replace(/[\s,\-|/]+/g, ' ').trim())?.[0].trim()
     if (tight) {
-      const names = tight.match(/[A-Ga-g](?:[#♯♭]|b(?![#b♯♭]))?/g)!, tuning = tuningFromNames([...names].reverse(), bassOf(names.length))
+      const names = tight.match(/[A-Ga-g](?:[#♯♭]|b(?![#b♯♭]))?/g)!, tuning = named([...names].reverse())
       if (tuning) return tuning
     }
   }
@@ -310,9 +321,9 @@ export function readTextTab(source: string): ImportedSong | null {
     skipped++
   }
   if (!bars.length) return null
-  const bass = bassOf(strings), named = labels && tuningFromNames(labels, bass)
+  const bass = bassOf(strings), fromLabels = labels && named(labels)
   const fallback = [64, 59, 55, 50, 45, 40, 35, 30].slice(0, strings)
-  const used = tuning?.length === strings ? tuning : named ?? bass ?? fallback
+  const used = tuning?.length === strings ? tuning : fromLabels ?? bass ?? fallback
   return {
     title, artist, keySignature: 0,
     hints: ['Text tab does not say how long notes last, so the rhythm is a guess from the spacing.',

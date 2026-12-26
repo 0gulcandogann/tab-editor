@@ -351,7 +351,7 @@ export function mountVideo(host: HTMLElement, ctx: PluginContext, ai: AiAccess, 
   ].filter(Boolean).join(' · ')
   const join = (answers: FrameAnswer[], score: Score) => joinFrames(answers.map((answer, i) => ({ kept: read[i]!, answer })), score.tuning.length)
 
-  const notesOf = (m: Measure) => JSON.stringify(m.voices.map(v => v.beats.map(b => [b.rest, b.palmMute ?? false, b.duration, b.notes])))
+  const notesOf = (m: Measure) => JSON.stringify(m.voices.map(v => v.beats.map(b => [b.rest, b.palmMute ?? false, b.tremolo, b.whammy, b.duration, b.notes])))
   /** the bars with these ids as the song has them now */
   const inSong = (ids: string[]) => {
     const { measures } = ctx.score.get()

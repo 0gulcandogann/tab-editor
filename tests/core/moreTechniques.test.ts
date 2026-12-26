@@ -1,6 +1,7 @@
 import { applyEdit, whammyLabel, WHAMMY_STEPS, type Edit } from '../../src/core/edits'
 import { FormatError, parseScore, serializeScore } from '../../src/core/format'
 import { createScore, type Score } from '../../src/core/model'
+import { meters } from '../../src/core/order'
 import { isBass, TUNINGS } from '../../src/core/tuning'
 
 const run = (edits: Edit[], s: Score = createScore()) => edits.reduce(applyEdit, s)
@@ -73,4 +74,16 @@ test('every preset goes from high to low; only basses are written in the bass cl
     expect([...t].sort((a, b) => b - a), name).toEqual(t)
     expect(isBass(t), name).toBe(name.startsWith('Bass'))
   }
+})
+
+test('bars with notes on strings the song does not have cannot get in', () => {
+  const { s } = start(), seven = run([{ type: 'setTuning', tuning: TUNINGS['7 strings, standard']! }, { type: 'setNote', measureId: s.measures[0]!.id, beat: 0, string: 6, fret: 5 }], s)
+  const other = createScore(), sectionId = other.sections[0]!.id, measures = seven.measures
+  expect(() => run([{ type: 'insertMeasures', sectionId, at: 1, pasteId: 'p', measures }], other)).toThrow(RangeError)
+  expect(() => run([{ type: 'replaceMeasures', sectionId, from: 0, count: 1, pasteId: 'p', measures }], other)).toThrow(RangeError)
+})
+test('a new section does not change the meter of an older one that had none of its own', () => {
+  const s = createScore(); delete s.measures[0]!.timeSignature
+  const after = run([{ type: 'addSection', sectionId: 'n', name: 'New', measureId: 'm', placementId: 'p', at: 0 }, { type: 'setTimeSignature', measureId: 'm', timeSignature: { num: 3, den: 4 } }], s)
+  expect(meters(after)).toEqual([{ num: 3, den: 4 }, { num: 4, den: 4 }])
 })

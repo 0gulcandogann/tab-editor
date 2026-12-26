@@ -381,3 +381,4 @@ button.chip:hover:not(:disabled), label.chip:hover { border-color: var(--ink-25)
 .riff small { color: var(--ink-60); }
 .riff-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .riff-ops .chip { font: 12px var(--mono); }
 .riff-op { border: 0; background: none; padding: 2px 0; font: 12px var(--mono); color: var(--ink-60); cursor: pointer; } .riff-op:hover { color: var(--ink); }
+.settings:focus, .tuning-dialog:focus { outline: none; }

@@ -1,5 +1,6 @@
 /** The window for a tuning of one's own: how many strings, and the note of each. */
 import { pitchName, TUNINGS } from '../core/tuning'
+import { OWN } from './tunings'
 
 export interface TuningDeps {
   tuning: number[]
@@ -15,11 +16,12 @@ const noteText = (midi: number) => `${pitchName(midi)}${Math.floor(midi / 12) - 
 
 export function openTuning(root: HTMLElement, deps: TuningDeps): void {
   root.querySelector('.tuning-dialog')?.remove()
-  const back = document.activeElement, tuning = [...deps.tuning]
+  const back = document.activeElement, tuning = [...deps.tuning], away: number[] = []
   const dlg = document.createElement('div')
   dlg.className = 'ai-settings tuning-dialog'
   dlg.setAttribute('role', 'dialog')
   dlg.setAttribute('aria-modal', 'true')
+  dlg.tabIndex = -1 // a click beside the controls keeps the keyboard here
   dlg.setAttribute('aria-label', 'Your own tuning')
   dlg.innerHTML = `
     <div class="ai-box">
@@ -46,9 +48,9 @@ export function openTuning(root: HTMLElement, deps: TuningDeps): void {
     Object.assign(i, { type: 'radio', name: 'tune-count', value: String(n), checked: n === tuning.length })
     text.textContent = String(n)
     i.addEventListener('change', () => {
-      while (tuning.length > n) tuning.pop()
-      // another string is a fourth below the lowest one
-      while (tuning.length < n) tuning.push(Math.max(LOWEST, tuning[tuning.length - 1]! - 5))
+      while (tuning.length > n) away.push(tuning.pop()!)
+      // a string that was taken away comes back; a new one is a fourth below the lowest
+      while (tuning.length < n) tuning.push(away.pop() ?? Math.max(LOWEST, tuning[tuning.length - 1]! - 5))
       draw()
     })
     label.append(i, text)
@@ -84,7 +86,7 @@ export function openTuning(root: HTMLElement, deps: TuningDeps): void {
 
   const use = () => {
     const n = name.value.trim()
-    if (n in TUNINGS) { status.textContent = `"${n}" is already the name of another tuning.`; name.focus(); return }
+    if (Object.hasOwn(TUNINGS, n) || n === OWN) { status.textContent = `"${n}" is already the name of another tuning.`; name.focus(); return }
     const problem = deps.use([...tuning], n)
     if (problem) status.textContent = problem
     else close()
@@ -102,8 +104,8 @@ export function openTuning(root: HTMLElement, deps: TuningDeps): void {
     if (e.key === 'Escape') { e.preventDefault(); close(); return }
     if (e.key === 'Enter' && e.target === name) { e.preventDefault(); use(); return }
     if (e.key !== 'Tab') return
-    const all = [...dlg.querySelectorAll<HTMLElement>('button, input, select')].filter(b => !b.hidden), to = e.shiftKey ? all[0] : all[all.length - 1]
-    if (document.activeElement === to) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus() }
+    const all = [...dlg.querySelectorAll<HTMLElement>('button, input, select')].filter(b => !b.hidden && !(b instanceof HTMLInputElement && b.type === 'radio' && !b.checked)), to = e.shiftKey ? all[0] : all[all.length - 1]
+    if (document.activeElement === to || document.activeElement === dlg) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus() }
   })
   root.append(dlg)
   ;(count.querySelector('input:checked') as HTMLInputElement | null)?.focus()

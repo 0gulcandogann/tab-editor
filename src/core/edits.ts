@@ -135,6 +135,13 @@ function meterAtPlacement(score: Score, at: number): TimeSig {
   return effectiveTimeSig(score, last)
 }
 
+/** How many strings these beats need, counted from the highest. A plugin's beat may still lack its notes: it is checked later. */
+export const stringsNeeded = (beats: Beat[]) => beats.reduce((most, b) => (b.notes as Note[] | undefined ?? []).reduce((m, n) => Math.max(m, n.string + 1), most), 0)
+function assertStrings(score: Score, measures: Measure[]) {
+  const n = stringsNeeded(measures.flatMap(m => m.voices.flatMap(v => v.beats)))
+  if (n > score.tuning.length) throw new RangeError(`the notes need ${n} strings, the song has ${score.tuning.length}`)
+}
+
 const clampIndex = (i: number, len: number) => Math.max(0, Math.min(Math.trunc(i), len))
 const VALID_DEN = [1, 2, 4, 8, 16, 32]
 
@@ -288,6 +295,9 @@ export function applyEdit(score: Score, edit: Edit): Score {
       const name = edit.name.trim()
       if (!name) throw new RangeError('empty section name')
       const at = clampIndex(edit.at, s.songOrder.length)
+      // the section that follows keeps the meter it plays in
+      const next = s.sections.find(x => x.id === s.songOrder[at]?.sectionId), head = next && measureOf(s, next.measureIds[0]!)
+      if (next && head && !head.timeSignature) head.timeSignature = sectionMeterAt(s, next, 0)
       s.measures.push({ ...emptyMeasure(edit.measureId), timeSignature: meterAtPlacement(s, at) })
       s.sections.push({ id: edit.sectionId, name, measureIds: [edit.measureId] })
       s.songOrder.splice(clampIndex(edit.at, s.songOrder.length), 0, { id: edit.placementId, sectionId: edit.sectionId, repeat: 1 })
@@ -377,6 +387,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
       break
     }
     case 'insertMeasures': {
+      assertStrings(s, edit.measures)
       const sec = sectionOf(s, edit.sectionId)
       const at = clampIndex(edit.at, sec.measureIds.length)
       const sectionMeter = at === 0 && sec.measureIds.length > 0 ? sectionMeterAt(s, sec, 0) : null
@@ -400,6 +411,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
       break
     }
     case 'replaceMeasures': {
+      assertStrings(s, edit.measures)
       const sec = sectionOf(s, edit.sectionId)
       const n = sec.measureIds.length
       const { from, count } = edit

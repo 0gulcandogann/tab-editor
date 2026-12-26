@@ -11,11 +11,12 @@ function bendText(n: Note): string {
   return (b.pre ? 'pb' : 'b') + to + (b.release ? `r${n.fret}` : '')
 }
 
-function label(n: Note): string {
+/** `beat`: what belongs to the whole beat. It stands before the signs that lead to the next note. */
+function label(n: Note, beat: string): string {
   let base = n.dead ? 'x' : String(n.fret)
   if (!n.dead && n.harmonic) base = `<${base}>`
   if (!n.dead && (n.tieFromPrev || n.ghost)) base = `(${base})`
-  return (n.slideIn ? '/' : '') + (n.grace ? `g${n.grace.fret}${n.grace.slide ? '/' : 'h'}` : '') + (n.tap ? 't' : '') + base + (n.trill ? `tr${n.trill.fret}` : '') + (n.pinch && !n.dead ? 'ph' : '') + (n.hammerPull ? 'h' : '') + (n.bend && !n.dead ? bendText(n) : '')
+  return (n.slideIn ? '/' : '') + (n.grace ? `g${n.grace.fret}${n.grace.slide ? '/' : 'h'}` : '') + (n.tap ? 't' : '') + base + (n.trill ? `tr${n.trill.fret}` : '') + (n.pinch && !n.dead ? 'ph' : '') + beat + (n.hammerPull ? 'h' : '') + (n.bend && !n.dead ? bendText(n) : '')
     + (n.slide === 'to-next' ? '/' : n.slide === 'out' ? '\\' : '') + (n.vibrato ? '~' : '')
 }
 
@@ -40,7 +41,7 @@ function bar(beats: Beat[], strings: number): BarText {
   for (const b of beats) {
     const labels = Array.from({ length: strings }, (_, s) => {
       const n = b.notes.find(x => x.string === s)
-      return n ? label(n) + (n === b.notes[0] ? beatText(b) : '') : ''
+      return n ? label(n, n === b.notes[0] ? beatText(b) : '') : ''
     })
     const w = Math.max(1, ...labels.map(l => l.length))
     if (b.palmMute) muted.push([lines[0]!.length, lines[0]!.length + w + 1])

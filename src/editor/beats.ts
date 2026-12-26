@@ -1,6 +1,6 @@
 /** Working on beats: selecting some, copying, pasting over what is there, moving, and changing many at once. */
 import { durationTicks, measureCapacity } from '../core/duration'
-import { applyEdit, BEND_STEPS, MAX_FRET, setFlag, TREMOLO_STEPS, WHAMMY_STEPS, type Edit, type NoteFlag } from '../core/edits'
+import { applyEdit, BEND_STEPS, MAX_FRET, okFret, setFlag, TREMOLO_STEPS, WHAMMY_STEPS, type Edit, type NoteFlag } from '../core/edits'
 import { newId, type Beat, type Duration, type DurationValue, type Note, type Score, type Tremolo, type Whammy } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from './cursor'
@@ -160,9 +160,12 @@ export function noteToString(score: Score, c: Cursor, string: number, pitch: boo
   const notes = beatAt(score, c)?.notes ?? [], note = notes.find(n => n.string === c.string)
   if (!note || string === c.string || string < 0 || string >= score.tuning.length) return null
   const other = notes.find(n => n.string === string)
-  const put = (n: Note, s: number): Note => ({ ...n, string: s, fret: pitch ? n.fret + score.tuning[n.string]! - score.tuning[s]! : n.fret })
+  const put = (n: Note, s: number): Note => {
+    const by = pitch ? score.tuning[n.string]! - score.tuning[s]! : 0
+    return { ...n, string: s, fret: n.fret + by, ...(n.grace ? { grace: { ...n.grace, fret: n.grace.fret + by } } : {}), ...(n.trill ? { trill: { fret: n.trill.fret + by } } : {}) }
+  }
   const moved = [put(note, string), ...(other ? [put(other, c.string)] : [])]
-  if (moved.some(n => n.fret < 0 || n.fret > MAX_FRET)) return null
+  if (moved.some(n => ![n.fret, n.grace?.fret ?? 0, n.trill?.fret ?? 0].every(okFret))) return null
   const rest = notes.filter(n => n !== note && n !== other)
   return { edits: change(score, single(score, c), b => ({ ...b, notes: sorted([...rest, ...moved]) })), cursor: { ...collapse(c), string } }
 }

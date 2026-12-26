@@ -39,30 +39,32 @@ export function createRiffsPlugin(store: RiffStore = idbRiffs()): Plugin {
     apiVersion: 1,
     activate(ctx) {
       /** set while the panel is open */
-      let refresh: (() => void) | null = null
-      const keep = async (): Promise<string | null> => {
+      let refresh: ((name?: string) => void) | null = null
+      /** `andName`: its name is asked for at once, in the panel */
+      const keep = async (andName = false): Promise<void> => {
         const score = ctx.score.get(), picked = ctx.selection.get()?.measureIds, id = ctx.editor?.cursorSection()?.sectionId
         const section = score.sections.find(s => (picked ? picked.some(m => s.measureIds.includes(m)) : s.id === id)), ids = picked ?? section?.measureIds ?? []
         const notes = score.measures.some(m => ids.includes(m.id) && m.voices.some(v => v.beats.some(b => b.notes.length)))
-        if (!notes) { ctx.notify('There are no notes in these bars yet.'); return null }
+        if (!notes) { ctx.notify('There are no notes in these bars yet.'); return }
         try {
           const name = freeName((section?.name.trim() || 'Riff').slice(0, MAX_NAME), (await store.list()).map(r => r.name)), riff = riffFrom(score, ids, name)!, key = newId()
           await store.put({ id: key, name, at: Date.now(), text: serializeScore(riff) })
           ctx.notify(`Kept as "${name}" in your riffs.`)
-          refresh?.()
-          return key
-        } catch (e) { ctx.notify(`The riff could not be kept: ${say(e)}`); return null }
+          refresh?.(andName ? key : undefined)
+        } catch (e) { ctx.notify(`The riff could not be kept: ${say(e)}`) }
       }
-      ctx.commands.register('riffs.keep', 'Keep these bars as a riff', async () => { await keep() })
+      ctx.commands.register('riffs.keep', 'Keep these bars as a riff', () => keep())
       ctx.panels.register({ id: 'riffs.panel', title: 'Riffs', mount: box => { const p = mountRiffs(box, ctx, store, keep); refresh = p.refresh; return () => { refresh = null; p.stop() } } })
     },
   }
 }
 export const riffsPlugin = createRiffsPlugin()
 
-function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep: () => Promise<string | null>): { refresh(): void; stop(): void } {
+function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep: (andName: boolean) => Promise<void>): { refresh(name?: string): void; stop(): void } {
   box.classList.add('riffs')
-  let live = true, find = '', renaming = '', removed: Riff | null = null, all: Shown[] = []
+  let live = true, find = '', removed: Riff | null = null, all: Shown[] = []
+  /** the riff whose name is being typed */
+  let naming: { riff: Riff; text: string } | null = null, drawing = false
   const known = new Map<string, Shown>()
   const keepBtn = el('button', 'chip riff-keep'), search = el('input', 'riff-search'), list = el('ul', 'riff-list'), note = el('p', 'riff-note')
   keepBtn.type = 'button'
@@ -79,10 +81,18 @@ function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep
   // the selection stays while its button is pressed
   keepBtn.addEventListener('mousedown', e => e.preventDefault())
   // kept from here, the riff can be named at once
-  keepBtn.addEventListener('click', () => { void keep().then(id => { if (id) { renaming = id; refresh() } }) })
+  keepBtn.addEventListener('click', () => { void saveName().catch(notSaved).then(() => keep(true)) })
   search.addEventListener('input', () => { find = search.value.trim().toLowerCase(); draw() })
 
-  const attempt = (act: () => Promise<void>, what: string) => { act().then(refresh, e => ctx.notify(`${what}: ${say(e)}`)) }
+  const notSaved = (e: unknown) => ctx.notify(`The riff could not be renamed: ${say(e)}`)
+  /** Ends the typing of a name and keeps it. */
+  async function saveName() {
+    const n = naming, name = n?.text.trim()
+    naming = null
+    if (n && name && name !== n.riff.name) await store.put({ ...n.riff, name })
+  }
+
+  const attempt = (act: () => Promise<void>, what: string) => { act().then(() => refresh(), e => ctx.notify(`${what}: ${say(e)}`)) }
   function add({ riff, score }: Shown) {
     if (!score) return
     const song = ctx.score.get(), blank = isBlank(song)
@@ -90,27 +100,28 @@ function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep
       const r = riffEdits(song, score, riff.name, ctx.editor?.cursorSection()?.placementId ?? null)
       ctx.score.apply(r.edits)
       ctx.editor?.reveal(r.sectionId)
-      if (!blank && !same(song, score)) ctx.notify(`"${riff.name}" was written in ${tuningText(score.tuning)}${score.capo ? `, capo ${score.capo}` : ''}. The frets are the same here, the sound is not.`)
+      const capo = score.capo !== song.capo ? ` It was written with ${score.capo ? `capo ${score.capo}` : 'no capo'}.` : ''
+      if (blank && !same(song, score)) ctx.notify(`The song is now in ${tuningText(score.tuning)}, like the riff.${capo}`)
+      else if (!same(song, score)) ctx.notify(`"${riff.name}" was written in ${tuningText(score.tuning)}${score.capo ? `, capo ${score.capo}` : ''}. The frets are the same here, the sound is not.`)
     } catch (e) { ctx.notify(say(e)) }
   }
 
   function row(s: Shown): HTMLElement {
     const { riff, score } = s, li = el('li', 'riff')
     const button = (text: string, run: () => void, cls = 'chip') => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('mousedown', e => e.preventDefault()); b.addEventListener('click', run); return b }
-    if (renaming === riff.id) {
+    if (naming?.riff.id === riff.id) {
       const input = el('input', 'riff-name')
-      input.value = riff.name
+      input.value = naming.text
       input.maxLength = MAX_NAME
       input.setAttribute('aria-label', 'Name of the riff')
-      const done = (save: boolean) => {
-        if (renaming !== riff.id) return
-        renaming = ''
-        const name = input.value.trim()
-        if (save && name && name !== riff.name) attempt(() => store.put({ ...riff, name }), 'The riff could not be renamed')
-        else draw()
-      }
-      input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') done(true); else if (e.key === 'Escape') done(false) })
-      input.addEventListener('blur', () => done(true))
+      input.addEventListener('input', () => { if (naming) naming.text = input.value })
+      input.addEventListener('keydown', e => {
+        e.stopPropagation()
+        if (e.key === 'Escape') { naming = null; draw() }
+        else if (e.key === 'Enter') { if (naming) naming.text = input.value; attempt(saveName, 'The riff could not be renamed') }
+      })
+      // the browser also says "blur" when a redraw takes the box away: that is no end of typing
+      input.addEventListener('blur', () => { if (!drawing && naming) attempt(saveName, 'The riff could not be renamed') })
       li.append(input)
     } else li.append(el('b', 'riff-name', riff.name))
     if (score) {
@@ -120,8 +131,11 @@ function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep
       li.append(img, el('small', '', `${bars} ${bars === 1 ? 'bar' : 'bars'} · ${tuningText(score.tuning)}`))
     } else li.append(el('small', '', 'This riff cannot be read.'))
     const ops = el('div', 'riff-ops')
-    if (score) ops.append(Object.assign(button('Add', () => add(s)), { title: 'Add it to this song, after the section you are in' }), button('Rename', () => { renaming = riff.id; draw() }, 'riff-op'))
-    ops.append(button('Delete', () => attempt(async () => { await store.remove(riff.id); removed = riff }, 'The riff could not be deleted'), 'riff-op'))
+    // a name that is being typed is kept before anything else happens, except when its riff goes
+    if (score) ops.append(
+      Object.assign(button('Add', () => { attempt(saveName, 'The riff could not be renamed'); add(s) }), { title: 'Add it to this song, after the section you are in' }),
+      button('Rename', () => attempt(async () => { if (naming?.riff.id === riff.id) return; await saveName(); naming = { riff, text: riff.name } }, 'The riff could not be renamed'), 'riff-op'))
+    ops.append(button('Delete', () => attempt(async () => { if (naming?.riff.id === riff.id) naming = null; else await saveName(); await store.remove(riff.id); removed = riff }, 'The riff could not be deleted'), 'riff-op'))
     li.append(ops)
     return li
   }
@@ -137,19 +151,23 @@ function mountRiffs(box: HTMLElement, ctx: PluginContext, store: RiffStore, keep
       note.append(`"${back.name}" deleted. `, undo)
     } else if (!all.length) note.textContent = 'Riffs you keep stay here, and can be added to any song.'
     else if (!shown.length) note.textContent = 'No riff has that name.'
-    list.replaceChildren(...shown.map(row))
+    drawing = true
+    try { list.replaceChildren(...shown.map(row)) } finally { drawing = false }
     const input = list.querySelector<HTMLInputElement>('input.riff-name')
-    if (input) { input.focus(); input.select() }
+    if (input && document.activeElement !== input) { input.focus(); input.select() }
   }
 
-  function refresh() {
+  function refresh(name?: string) {
     store.list().then(riffs => {
       if (!live) return
       all = riffs.map(r => { const k = `${r.id} ${r.name}`, s = known.get(k) ?? show(r); known.set(k, s); return s })
+      const fresh = name && riffs.find(r => r.id === name)
+      if (fresh) naming = { riff: fresh, text: fresh.name }
+      if (naming && !riffs.some(r => r.id === naming!.riff.id)) naming = null
       if (removed && riffs.some(r => r.id === removed!.id)) removed = null
       draw()
     }, () => { if (live) { list.replaceChildren(); note.textContent = 'Riffs cannot be kept or shown right now: the storage of the app does not answer.' } })
   }
   refresh()
-  return { refresh: () => { removed = null; refresh() }, stop: () => { live = false; off() } }
+  return { refresh: name => { removed = null; refresh(name) }, stop: () => { live = false; off() } }
 }

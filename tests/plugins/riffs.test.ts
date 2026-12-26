@@ -116,3 +116,52 @@ test('a riff that cannot be read any more can still be deleted', async () => {
   await p.click('Delete')
   expect(await store.list()).toEqual([])
 })
+
+/** Browsers tell an input that it lost the focus when it is taken out of the page; jsdom does not. */
+function likeABrowser() {
+  const real = Element.prototype.replaceChildren
+  vi.spyOn(Element.prototype, 'replaceChildren').mockImplementation(function (this: Element, ...kids) {
+    const on = document.activeElement
+    if (on && on !== this && this.contains(on) && on.tagName === 'INPUT') on.dispatchEvent(new FocusEvent('blur'))
+    real.apply(this, kids)
+  })
+}
+const type = (p: { box: HTMLElement }, name: string, key?: string) => { const i = p.box.querySelector<HTMLInputElement>('input.riff-name')!; i.value = name; i.dispatchEvent(new Event('input')); if (key) i.dispatchEvent(new KeyboardEvent('keydown', { key })); return wait() }
+const names = (p: { box: HTMLElement }) => [...p.box.querySelectorAll('b.riff-name')].map(b => b.textContent)
+describe('in a real browser', () => {
+  beforeEach(likeABrowser)
+  afterEach(() => { vi.restoreAllMocks() })
+  test('a riff can be named right after it was kept', async () => {
+    const p = await open(memoryRiffs())
+    await p.click('Keep this section')
+    await type(p, 'Solo', 'Enter')
+    expect(names(p)).toEqual(['Solo'])
+    expect(p.box.querySelector('input.riff-name')).toBeNull()
+  })
+  test('deleting the riff that is being named deletes it', async () => {
+    const store = memoryRiffs(), p = await open(store)
+    await p.click('Keep this section')
+    await type(p, 'Other')
+    await p.click('Delete')
+    expect(await store.list()).toEqual([])
+    expect(p.box.textContent).toContain('"Chorus" deleted.')
+  })
+  test('naming one and then going on to another keeps the first name', async () => {
+    const p = await open(memoryRiffs())
+    await p.click('Keep this section'); await type(p, 'One', 'Enter')
+    await p.click('Keep this section'); await type(p, 'Two')
+    ;[...p.box.querySelectorAll('.riff')].find(r => r.textContent!.includes('One'))!.querySelectorAll<HTMLButtonElement>('.riff-op')[0]!.click()
+    await wait()
+    expect(p.box.querySelector<HTMLInputElement>('input.riff-name')!.value).toBe('One')
+    expect(names(p)).toEqual(['Two'])
+  })
+})
+test('an empty song says what the riff changed, and keeps a name the user gave its section', async () => {
+  const riff = riffFrom({ ...song(), capo: 2 }, ['c2'], 'Low')!, store = memoryRiffs()
+  await store.put({ id: 'r', name: 'Low', at: 1, text: serializeScore(riff) })
+  const blank = createScore(), p = await open(store, run(blank, [{ type: 'renameSection', sectionId: blank.sections[0]!.id, name: 'Intro' }]))
+  await p.click('Add')
+  expect(p.said.join()).toContain('capo 2')
+  expect(p.s.get().sections[0]!.name).toBe('Intro')
+  expect(p.s.get().tuning).toEqual(TUNINGS['Drop D'])
+})

@@ -5,6 +5,9 @@ export interface OwnTuning { name: string; tuning: number[] }
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 const KEY = 'tab-editor.tunings'
 const MAX_NAME = 40, MOST = 100
+/** the entry of the list that opens the window for an own tuning */
+export const OWN = '+own'
+const taken = (name: string) => Object.hasOwn(TUNINGS, name) || name === OWN
 
 export const sameTuning = (a: number[], b: number[]) => a.length === b.length && a.every((t, i) => t === b[i])
 export const isTuning = (t: unknown): t is number[] => Array.isArray(t) && t.length >= 1 && t.length <= 10 && t.every(n => Number.isInteger(n) && n >= 0 && n <= 127)
@@ -15,14 +18,16 @@ export function ownTunings(storage: Store): OwnTuning[] {
   try {
     const all: unknown = JSON.parse(storage.getItem(KEY) ?? '[]')
     if (!Array.isArray(all)) return []
-    return all.filter((o): o is OwnTuning => !!o && typeof o.name === 'string' && !!o.name.trim() && !(o.name in TUNINGS) && isTuning(o.tuning)).slice(0, MOST).map(o => ({ name: o.name.slice(0, MAX_NAME), tuning: [...o.tuning] }))
+    return all.filter((o): o is OwnTuning => !!o && typeof o.name === 'string' && !!o.name.trim() && !taken(o.name) && isTuning(o.tuning)).slice(0, MOST).map(o => ({ name: o.name.slice(0, MAX_NAME), tuning: [...o.tuning] }))
   } catch { return [] }
 }
-/** Keeps a tuning under a name (the same name again replaces it); false when the name cannot be used. */
+/** Keeps a tuning under a name; one with the same name or the same strings makes way for it. False when it cannot be kept. */
 export function keepTuning(storage: Store, name: string, tuning: number[]): boolean {
   const n = name.trim().slice(0, MAX_NAME)
-  if (!n || n in TUNINGS || !isTuning(tuning)) return false
-  try { storage.setItem(KEY, JSON.stringify([...ownTunings(storage).filter(o => o.name !== n), { name: n, tuning }])); return true } catch { return false }
+  if (!n || taken(n) || !isTuning(tuning)) return false
+  const others = ownTunings(storage).filter(o => o.name !== n && !sameTuning(o.tuning, tuning))
+  if (others.length >= MOST) return false
+  try { storage.setItem(KEY, JSON.stringify([...others, { name: n, tuning }])); return true } catch { return false }
 }
 export function forgetTuning(storage: Store, name: string): void {
   try { storage.setItem(KEY, JSON.stringify(ownTunings(storage).filter(o => o.name !== name))) } catch { /* it stays in the list */ }
@@ -30,7 +35,7 @@ export function forgetTuning(storage: Store, name: string): void {
 export const tuningByName = (storage: Store, name: string): number[] | undefined =>
   Object.hasOwn(TUNINGS, name) ? TUNINGS[name] : ownTunings(storage).find(o => o.name === name)?.tuning
 export const nameOfTuning = (storage: Store, tuning: number[]): string | undefined =>
-  Object.keys(TUNINGS).find(n => sameTuning(TUNINGS[n]!, tuning)) ?? ownTunings(storage).find(o => sameTuning(o.tuning, tuning))?.name
+  ownTunings(storage).find(o => sameTuning(o.tuning, tuning))?.name ?? Object.keys(TUNINGS).find(n => sameTuning(TUNINGS[n]!, tuning))
 
 /** All tunings by kind, the user's own last. */
 export function tuningOptions(storage: Store): HTMLOptGroupElement[] {

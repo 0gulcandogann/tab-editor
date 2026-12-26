@@ -77,6 +77,7 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
   const box = el('div', { class: 'set-box' }, nav, page, x), dlg = el('div', { class: 'settings' }, box)
   dlg.setAttribute('role', 'dialog')
   dlg.setAttribute('aria-modal', 'true')
+  dlg.tabIndex = -1 // a click beside the controls keeps the keyboard here
   dlg.setAttribute('aria-label', 'Settings')
 
   const leave = () => { for (const fn of cleanups.splice(0)) fn() }

@@ -177,3 +177,21 @@ test('grace notes, taps, trills, pinch harmonics, tremolo picking and the bar ar
 test('a bass keeps its octave when its text tab is read again', () => {
   for (const tuning of [[43, 38, 33, 28], [43, 38, 33, 26], [43, 38, 33, 28, 23]]) expect(readTextTab(toTextTab(song([[beat([{ string: 1, fret: 5 }]), beat([{ string: 2, fret: 3 }])]], { tuning })))!.tracks[0]!.tuning).toEqual(tuning)
 })
+
+test('marks next to each other are read back as they were', () => {
+  const notes: [Partial<Note>, Partial<Beat>?][] = [
+    [{ slide: 'to-next' }, { tremolo: 16 }], [{ hammerPull: true }, { tremolo: 32 }], [{ slide: 'to-next' }, { whammy: { semitones: -2, back: true } }], [{ hammerPull: true }, { whammy: { semitones: -4 } }],
+    [{ ghost: true, grace: { fret: 5 } }], [{ harmonic: true, grace: { fret: 5 } }], [{ tap: true, grace: { fret: 5, slide: true } }], [{ slideIn: true, grace: { fret: 5 } }], [{ pinch: true, trill: { fret: 9 }, vibrato: true }, { tremolo: 8 }], [{}],
+  ]
+  const s = song([notes.map(([n, b]) => beat([{ string: 2, fret: 7, ...n }], b))]), back = readTextTab(toTextTab(s))!.tracks[0]!.bars[0]!.beats
+  expect(back.map(b => b.notes[0])).toEqual(s.measures[0]!.voices[0]!.beats.map(b => b.notes[0]))
+  expect(back.map(b => [b.tremolo, b.whammy])).toEqual(notes.map(([, b]) => [b?.tremolo, b?.whammy]))
+})
+test('four or five strings are a bass only when they are tuned like one', () => {
+  const read = (names: string[]) => readTextTab(names.map(n => `${n}|--3--5--|`).join('\n'))!.tracks[0]!.tuning
+  expect(read(['e', 'B', 'G', 'D'])).toEqual([64, 59, 55, 50])
+  expect(read(['A', 'E', 'C', 'G'])).toEqual([69, 64, 60, 55])
+  expect(read(['D', 'B', 'G', 'D', 'G'])[0]).toBeGreaterThan(55)
+  expect(read(['G', 'D', 'A', 'E'])).toEqual([43, 38, 33, 28])
+  expect(read(['F', 'C', 'G', 'C'])).toEqual([41, 36, 31, 24])
+})

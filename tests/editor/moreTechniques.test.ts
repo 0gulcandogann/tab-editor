@@ -1,5 +1,6 @@
 import { applyEdit } from '../../src/core/edits'
 import { createScore, type Score } from '../../src/core/model'
+import { noteToString } from '../../src/editor/beats'
 import { handleKey, initialCursor, type Cursor, type PendingDigit } from '../../src/editor/keymap'
 
 /** Types keys ('H' = Shift+H, '>' = →, '+' waits a second) and gives the song, and the undo steps it took. */
@@ -53,4 +54,11 @@ test('on selected beats M, W and Shift+H work on all of them', () => {
   expect(on('m').map(b => b.tremolo)).toEqual([16, 16, 16])
   expect(on('w').map(b => b.whammy?.semitones)).toEqual([-1, -1, -1])
   expect(on('H', true).map(b => b.notes[0]!.tap)).toEqual([true, true, true])
+})
+
+test('a note moved to another string with its sound takes its grace note and trill along', () => {
+  const { score, cursor } = type(['7', 'a', '5', '+', 'V', '9']), r = noteToString(score, cursor, 1, true)!
+  expect(r.edits.reduce(applyEdit, score).measures[0]!.voices[0]!.beats[0]!.notes[0]).toEqual({ string: 1, fret: 12, grace: { fret: 10 }, trill: { fret: 14 } })
+  const high = type(['1', '8', '+', 'V', '2', '0'])
+  expect(noteToString(high.score, high.cursor, 1, true)).toBeNull() // the trill would be past the last fret
 })
