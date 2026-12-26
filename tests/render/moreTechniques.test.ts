@@ -29,11 +29,10 @@ test('small numbers get room: a note with them never reaches into the next beat'
   const wide = layoutTab(song([{ notes: [note({ fret: 12, grace: { fret: 10 } })] }, { notes: [note({ fret: 12, trill: { fret: 14 }, bend: { semitones: 2 } })] }, { notes: [note({})] }]), 900).systems[0]!.beats
   expect(wide[0]!.width).toBeGreaterThan(55)
   expect(wide[1]!.width).toBeGreaterThan(70)
-  expect(wide[2]!.width).toBe(30)
+  expect(wide[2]!.width).toBe(38)
 })
-test('the marks stay inside the band above the strings, so no line moves', () => {
-  const plain = song([{ notes: [note({})] }]), full = song([{ notes: [note({ letRing: true, trill: { fret: 9 }, tap: true, bend: { semitones: 1 } })], whammy: { semitones: 4 }, palmMute: true }])
-  expect(layoutTab(full, 900).height).toBe(layoutTab(plain, 900).height)
+test('the marks stay inside the band their line has for them', () => {
+  const full = song([{ notes: [note({ letRing: true, trill: { fret: 9 }, tap: true, bend: { semitones: 1 } })], whammy: { semitones: 4 }, palmMute: true }])
   const svg = draw(full), top = layoutTab(full, 900).systems[0]!.y, ys = [...svg.matchAll(/class="t-(?:barlbl|blbl|tr|nh)[^"]*" x="[\d.]+" y="([\d.]+)"/g)].map(m => Number(m[1]))
   const string1 = Number(/class="t-line" x1="0" x2="[\d.]+" y1="([\d.]+)"/.exec(svg)![1])
   expect(ys.length).toBeGreaterThan(2)
@@ -52,7 +51,7 @@ test('seven and eight strings are drawn with all their lines, and the lowest not
     const s = song([{ notes: [{ string: lines - 1, fret: 0 }] }], TUNINGS[name]!), svg = draw(s)
     expect(svg.match(/class="t-line"/g)).toHaveLength(lines)
     const head = Number(/<ellipse class="n-head"[^>]* cy="([\d.]+)"/.exec(svg)![1]), string1 = Number(/class="t-line"[^>]* y1="([\d.]+)"/.exec(svg)![1])
-    expect(head + 5).toBeLessThan(string1 - TECH_BAND + 1)
+    expect(head + 5).toBeLessThan(string1 - layoutTab(s, 900).systems[0]!.band)
   }
 })
 test('a grace note gets the accidental its key asks for', () => {

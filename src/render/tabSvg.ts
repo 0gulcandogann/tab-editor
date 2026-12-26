@@ -7,22 +7,49 @@ import { notationSystems } from './notationSvg'
 import { placementMarks } from './sectionMarks'
 import { pitchName as noteName } from '../core/tuning'
 import { fretLabel, halfBox, renderTechniques, tremoloSlashes } from './techniques'
-import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
+import { TAB, TIME_SIG_WIDTH, tabTop, type BeatBox, type TabLayout } from './tabLayout'
 
-function stem(beat: Beat, x: number, yTop: number): string {
-  if (beat.rest) return ''
-  const picked = beat.tremolo ? tremoloSlashes('t-trem', beat.tremolo, x, yTop + 7) : ''
-  if (beat.duration.value === 1) return picked
-  const len = beat.duration.value === 2 ? 14 : 26
-  let s = `<line class="t-stem" x1="${x}" x2="${x}" y1="${yTop}" y2="${yTop + len}"/>`
-  const flags = Math.max(0, Math.log2(beat.duration.value) - 2)
-  for (let f = 0; f < flags; f++) {
-    const y = yTop + len - f * 5
-    s += `<line class="t-stem" x1="${x}" x2="${x + 7}" y1="${y}" y2="${y - 4}"/>`
+const r = (n: number) => Math.round(n * 10) / 10
+const STEM = 26, HALF_STEM = 14, BEAM_H = 3, BEAM_GAP = 5
+const flagsOf = (b: Beat) => Math.max(0, Math.log2(b.duration.value) - 2)
+
+/** The rhythm under the tab of one bar, beamed like the notation. `y`: where the stems begin. */
+function rhythm(beats: Beat[], boxes: BeatBox[], groups: number[][], y: number): string {
+  let out = ''
+  const end = y + STEM, x = (i: number) => boxes[i]!.x, beamed = new Set(groups.flat())
+  const beam = (x1: number, x2: number, level: number) => `<rect class="t-beam" x="${r(x1 - 0.5)}" y="${r(end - BEAM_H - level * BEAM_GAP)}" width="${r(x2 - x1 + 1)}" height="${BEAM_H}"/>`
+  beats.forEach((b, i) => {
+    if (b.rest) return
+    const long = b.duration.value
+    if (b.tremolo) out += tremoloSlashes('t-trem', b.tremolo, x(i), y + 7)
+    if (long === 1) return
+    const to = long === 2 ? y + HALF_STEM : end
+    out += `<line class="t-stem" x1="${r(x(i))}" x2="${r(x(i))}" y1="${y}" y2="${to}"/>`
+    if (!beamed.has(i)) for (let f = 0; f < flagsOf(b); f++) out += `<path class="t-flag" d="M${r(x(i))} ${end - f * 5} q5 -1.5 6.5 -7"/>`
+    for (let d = 0; d < b.duration.dots; d++) out += `<circle class="t-dot" cx="${r(x(i) + 5 + d * 4)}" cy="${y + 5}" r="1.5"/>`
+  })
+  for (const g of groups) {
+    out += beam(x(g[0]!), x(g[g.length - 1]!), 0)
+    g.forEach((i, k) => {
+      for (let level = 1; level < flagsOf(beats[i]!); level++) {
+        const on = (n: number | undefined) => n !== undefined && flagsOf(beats[n]!) > level
+        if (on(g[k + 1])) out += beam(x(i), x(g[k + 1]!), level)
+        else if (!on(g[k - 1])) out += k ? beam(x(i) - 7, x(i), level) : beam(x(i), x(i) + 7, level)
+      }
+    })
   }
-  for (let d = 0; d < beat.duration.dots; d++) s += `<circle class="t-dot" cx="${x + 5 + d * 4}" cy="${yTop + len - 3}" r="1.6"/>`
-  if (beat.duration.tuplet) s += `<text class="t-mark" x="${x}" y="${yTop + len + 11}" text-anchor="middle">${beat.duration.tuplet.n}</text>`
-  return s + picked
+  // a tuplet has its number once, between two hooks
+  for (let i = 0; i < beats.length;) {
+    const t = beats[i]!.duration.tuplet
+    if (!t) { i++; continue }
+    let j = i
+    while (j + 1 < beats.length && j + 1 < i + t.n && beats[j + 1]!.duration.tuplet?.n === t.n) j++
+    const x1 = x(i) - 4, x2 = x(j) + 4, mid = (x1 + x2) / 2, by = end + 8
+    if (j > i) out += `<path class="t-tuplet" d="M${r(x1)} ${by - 4} v4 H${r(mid - 7)} M${r(mid + 7)} ${by} H${r(x2)} v-4"/>`
+    out += `<text class="t-mark" x="${r(mid)}" y="${by + 3.5}" text-anchor="middle">${t.n}</text>`
+    i = j + 1
+  }
+  return out
 }
 
 export const renderTabSvg = (score: Score, layout: TabLayout, cursor: Cursor | null): string =>
@@ -91,13 +118,13 @@ function renderSystems(score: Score, layout: TabLayout, cursor: Cursor | null): 
         const w = halfBox(n) * 2
         const onCur = isCur && cursor!.string === n.string
         out += `<rect class="${onCur ? 't-cur' : 't-bg'}" x="${bb.x - w / 2}" y="${y - 7}" width="${w}" height="14" rx="3"/>`
-        out += `<text class="${onCur ? 't-curtxt' : 't-num'}" x="${bb.x}" y="${y + 4.5}" text-anchor="middle">${label}</text>`
+        out += `<text class="${onCur ? 't-curtxt' : 't-num'}" x="${bb.x}" y="${y + 4.8}" text-anchor="middle">${label}</text>`
       }
       if (isCur && !beat.notes.some(n => n.string === cursor!.string)) {
         out += `<rect class="t-cur" x="${bb.x - 7}" y="${yOf(cursor!.string) - 7}" width="14" height="14" rx="3"/>`
       }
-      out += stem(beat, bb.x, top + lastY + 10)
     }
+    for (const m of sys.measures) out += rhythm(byId.get(refs[m.ref]!.measureId)!.voices[0]!.beats, sys.beats.filter(b => b.ref === m.ref), m.shape.groups, top + lastY + 10)
     return out + notation[i]!
   })
 }

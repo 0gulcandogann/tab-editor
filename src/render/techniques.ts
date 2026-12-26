@@ -28,7 +28,7 @@ export function fretLabel(n: Note): string {
 }
 
 /** Half the width of the paper box behind a note's number. */
-export const halfBox = (n: Note) => Math.max(14, fretLabel(n).length * 8) / 2
+export const halfBox = (n: Note) => Math.max(14, fretLabel(n).length * 8.5) / 2
 
 /** Width of the small number of a grace note, left of the note. */
 const graceW = (n: Note) => (n.grace ? String(n.grace.fret).length * 6 + 3 : 0)
@@ -75,7 +75,7 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
       while (j + 1 < beats.length && has(beats[j + 1]!.beat)) j++
       const x1 = beats[i]!.bb.x - 8
       const x2 = beats[j]!.bb.x + beats[j]!.bb.width / 2 - 3
-      const lineFrom = x1 + text.length * 6 + 6
+      const lineFrom = x1 + text.length * 5.1 + 6
       out += label('t-extlbl', x1, y + 3.5, text, 'start')
       // a run too short for its line shows the label alone
       if (x2 > lineFrom + 6) {

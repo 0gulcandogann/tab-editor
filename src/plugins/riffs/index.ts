@@ -2,9 +2,8 @@
 import { parseScore, serializeScore } from '../../core/format'
 import { newId, type Score } from '../../core/model'
 import { pitchName, TUNINGS } from '../../core/tuning'
-import { NOTATION_BLOCK } from '../../notation/geometry'
 import { standaloneSvg } from '../../render/exportSvg'
-import { layoutTab, systemHeight } from '../../render/tabLayout'
+import { layoutTab, tabTop } from '../../render/tabLayout'
 import type { Plugin, PluginContext } from '../api'
 import { freeName, isBlank, riffEdits, riffFrom } from './riff'
 import { idbRiffs, type Riff, type RiffStore } from './store'
@@ -17,8 +16,8 @@ const same = (a: Score, b: Score) => a.tuning.join() === b.tuning.join() && a.ca
 
 /** The tab of the first bars, without the notation: that is all a small picture has room for. */
 function tabOnly(score: Score): string {
-  const wide = 6000, last = layoutTab(score, wide).systems[0]!.measures.at(-1)!, from = NOTATION_BLOCK + 14
-  const w = Math.max(200, Math.min(340, last.x + last.width + 2)), h = systemHeight(score.tuning.length) - from
+  const wide = 6000, sys = layoutTab(score, wide).systems[0]!, last = sys.measures.at(-1)!, from = tabTop(sys) - sys.band + 4
+  const w = Math.max(200, Math.min(340, last.x + last.width + 2)), h = sys.height - from
   return standaloneSvg(score, wide).replace(/width="[\d.]+" height="[\d.]+" viewBox="[^"]*"/, `width="${w}" height="${h}" viewBox="0 ${from} ${w} ${h}"`)
 }
 

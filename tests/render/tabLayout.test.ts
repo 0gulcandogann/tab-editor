@@ -1,10 +1,9 @@
 import { beatWidth, layoutTab, TAB, TECH_BAND, tabTop } from '../../src/render/tabLayout'
-import { NOTATION_BLOCK } from '../../src/notation/geometry'
-import type { Beat } from '../../src/core/model'
+import type { Beat, Score } from '../../src/core/model'
 import { scoreWith } from './helpers'
 
 test('constants', () => {
-  expect(TAB).toEqual({ stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 40, clefWidth: 60, topPad: 80 })
+  expect(TAB).toEqual({ stringGap: 15, beatWidth: 30, measurePad: 14, systemGap: 24, clefWidth: 60 })
 })
 
 test('measures wrap into a second system when width is too small', () => {
@@ -71,8 +70,43 @@ test('a measure is as wide as the sum of its beats, so a bend can push a measure
   expect(layoutTab(s, edge).systems).toHaveLength(2)
 })
 
-test('the tab staff starts TECH_BAND below the notation block', () => {
-  const sys = layoutTab(scoreWith(1, 4), 2000).systems[0]!
-  expect(TECH_BAND).toBe(80)
-  expect(tabTop(sys)).toBe(sys.y + NOTATION_BLOCK + TECH_BAND)
+const first = (s: Score) => layoutTab(s, 2000).systems[0]!
+
+test('a longer note stands wider, but not in proportion', () => {
+  const of = (value: Beat['duration']['value'], dots: 0 | 1 = 0) => beatWidth({ ...beatWith([{ string: 0, fret: 5 }]), duration: { value, dots } })
+  const all = ([64, 32, 16, 8, 4, 2, 1] as const).map(v => of(v))
+  expect([...all].sort((a, b) => a - b)).toEqual(all)
+  expect(of(1)).toBeLessThan(3 * of(16))
+  expect(of(4, 1)).toBeGreaterThan(of(4))
+})
+
+test('every line but the last reaches the right edge; the last stays as it is typed', () => {
+  const layout = layoutTab(scoreWith(7, 8), 800), end = (i: number) => { const m = layout.systems[i]!.measures.at(-1)!; return m.x + m.width }
+  expect(layout.systems.length).toBeGreaterThan(2)
+  for (let i = 0; i < layout.systems.length - 1; i++) expect(end(i)).toBeCloseTo(798, 5)
+  expect(end(layout.systems.length - 1)).toBeLessThan(700)
+  // beats and bars stay in one piece
+  for (const sys of layout.systems) for (const m of sys.measures) for (const b of sys.beats.filter(b => b.ref === m.ref)) { expect(b.x - b.width / 2).toBeGreaterThanOrEqual(m.x); expect(b.x + b.width / 2).toBeLessThanOrEqual(m.x + m.width) }
+})
+
+test('a line that would have to be stretched too far is left as it is', () => {
+  const s = scoreWith(3, 1), many = scoreWith(1, 24)
+  s.measures[1]!.voices[0]!.beats = many.measures[0]!.voices[0]!.beats
+  const layout = layoutTab(s, 800), line = layout.systems[0]!
+  expect(line.measures).toHaveLength(1)
+  expect(line.beats[0]!.width).toBeLessThanOrEqual(30 * 1.9)
+})
+
+test('a line has the height its marks and notes need, and ordinary notes change nothing', () => {
+  const s = scoreWith(1, 4), empty = first(s), beats = s.measures[0]!.voices[0]!.beats
+  const put = (notes: Beat['notes'], extra: Partial<Beat> = {}) => { beats[0] = { ...beatWith(notes), ...extra }; return first(s) }
+  expect(put([{ string: 5, fret: 0 }]).height).toBe(empty.height)
+  expect(put([{ string: 0, fret: 12 }]).height).toBe(empty.height)
+  const pm = put([{ string: 5, fret: 0 }], { palmMute: true }), bend = put([{ string: 1, fret: 7, bend: { semitones: 2 } }])
+  expect(pm.band).toBeGreaterThan(empty.band)
+  expect(bend.band).toBe(TECH_BAND)
+  expect(tabTop(bend) - bend.y).toBeGreaterThan(tabTop(pm) - pm.y)
+  expect(put([{ string: 0, fret: 24 }]).above).toBeGreaterThan(empty.above)
+  s.tuning = [64, 59, 55, 50, 45, 40, 35, 28]
+  expect(put([{ string: 7, fret: 0 }]).below).toBeGreaterThan(empty.below)
 })

@@ -14,7 +14,7 @@ import { forgetTuning, keepTuning, nameOfTuning, OWN, ownTunings, sameTuning, sp
 import { openTuning } from './tuningDialog'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
-import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
+import { layoutTab, tabTop, type TabLayout } from '../render/tabLayout'
 import { drawTab } from '../render/tabSvg'
 import { IMPORT_TYPES } from '../import/read'
 import { addTo } from '../import/song'
@@ -267,13 +267,15 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   const main = $<HTMLElement>('.scroll')
   /** the bar the page last followed the cursor to; `aim` asks for its line at the top */
   let shownRef = 0
+  /** where the tab of the cursor's line was: when a line above or this one needs more room, it stays under the eyes */
+  let tabWas: { ref: number; y: number } | null = null
   let aim = false
   /** Scrolls so that the cursor's line is in view: just enough, or to the top of the page. */
   function followCursor(toTop: boolean) {
     const svg = editor.querySelector('svg.tab'), sys = layout?.systems.find(s => s.measures.some(m => m.ref === cursor.ref))
     if (!svg || !sys) return
     const view = main.getBoundingClientRect(), top = svg.getBoundingClientRect().top + sys.y - view.top - 16
-    const under = top + 16 + systemHeight(store.get().tuning.length) + 16 - view.height
+    const under = top + 16 + sys.height + 16 - view.height
     if ((toTop || top < 0) && sys === layout!.systems[0]) main.scrollTop = 0
     else if (toTop || top < 0) main.scrollTop += top
     else if (under > 0) main.scrollTop += Math.min(under, top) // a line taller than the page shows from its top
@@ -302,6 +304,9 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const width = Math.max(320, editor.clientWidth || 900)
     layout = layoutTab(score, width, { slots: true })
     drawTab(editor, score, layout, cursor)
+    const line = layout.systems.find(s => s.measures.some(m => m.ref === cursor.ref)), tabNow = line && { ref: line.measures[0]!.ref, y: tabTop(line) }
+    if (tabNow && tabWas?.ref === tabNow.ref && main.scrollTop > 0) main.scrollTop += tabNow.y - tabWas.y
+    tabWas = tabNow ?? null
 
     const ref = refs[cursor.ref]
     sidebar.render()

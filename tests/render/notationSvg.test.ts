@@ -23,16 +23,16 @@ const svgOf = (s: Score) => renderNotationSvg(s, layoutTab(s, 2000), null)
 test('layout: notation block above tab', () => {
   const s = createScore()
   const sys = layoutTab(s, 1000).systems[0]!
-  expect(staffTop(sys)).toBe(sys.y + NOTATION.above)
+  expect(staffTop(sys)).toBe(sys.y + sys.above)
   expect(tabTop(sys)).toBeGreaterThan(staffTop(sys) + 4 * NOTATION.lineGap + 40)
 })
 
 test('key signature width shifts the first measure right', () => {
   expect(keySigWidth(0)).toBe(0)
-  expect(keySigWidth(3)).toBe(30)
-  expect(keySigWidth(-2)).toBe(22)
+  expect(keySigWidth(1)).toBe(0) // behind the clef there is room for one or two signs
+  expect(keySigWidth(7)).toBeGreaterThan(keySigWidth(-5))
   const s = applyEdit(createScore(), { type: 'setKeySignature', keySignature: 3 })
-  expect(layoutTab(s, 1000).systems[0]!.measures[0]!.x).toBe(TAB.clefWidth + 30)
+  expect(layoutTab(s, 1000).systems[0]!.measures[0]!.x).toBe(TAB.clefWidth + keySigWidth(3))
 })
 
 test('renders 5 staff lines, a clef and the first time signature', () => {
@@ -49,7 +49,7 @@ test('Drop C open low string: 4 ledger lines and the head stays above the tab', 
   expect(count(svg, 'class="n-ledger"')).toBe(4)
   const cy = Number(svg.match(/class="n-head"[^>]*cy="([\d.]+)"/)?.[1] ?? svg.match(/cy="([\d.]+)"[^>]*class="n-head"/)?.[1])
   expect(cy).toBeGreaterThan(0)
-  expect(cy + NOTATION.headRy).toBeLessThan(tabTop(layout.systems[0]!) - TAB.topPad)
+  expect(cy + NOTATION.headRy).toBeLessThan(tabTop(layout.systems[0]!) - layout.systems[0]!.band)
 })
 
 test('8 eighths in 4/4 → 4 beams, 0 flags; one lone eighth → 1 flag', () => {
@@ -131,8 +131,7 @@ test('fret 24 on the high E string stays inside the first system', () => {
   const cy = Number(svg.match(/class="n-head"[^>]*cy="([-\d.]+)"/)![1])
   expect(cy - NOTATION.headRy).toBeGreaterThanOrEqual(0)
   const num = Number(svg.match(/class="n-measure"[^>]*y="([-\d.]+)"/)![1])
-  expect(num).toBeLessThan(cy - NOTATION.headRy)
-  expect(num).toBeGreaterThan(0)
+  expect(num).toBeLessThan(layoutTab(s, 2000).systems[0]!.above)
 })
 
 function twoNotes(first: Partial<import('../../src/core/model').Note>, secondFret: number | null): Score {

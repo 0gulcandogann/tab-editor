@@ -1,11 +1,10 @@
-import { beatGeometry, stepY, NOTATION, NOTATION_BLOCK } from '../../src/notation/geometry'
+import { beatGeometry, stepY, NOTATION } from '../../src/notation/geometry'
 import type { Spelled } from '../../src/notation/pitch'
 
 const p = (letter: Spelled['letter'], octave: number): { spelled: Spelled; accidental: null } => ({ spelled: { letter, octave, alter: 0 }, accidental: null })
 
 test('constants', () => {
-  expect(NOTATION).toEqual({ lineGap: 8, above: 72, below: 64, headRx: 4.6, headRy: 3.5, stemLen: 28 })
-  expect(NOTATION_BLOCK).toBe(168)
+  expect(NOTATION).toEqual({ lineGap: 8, headRx: 4.6, headRy: 3.5, stemLen: 28 })
 })
 
 test('stepY: top line 0, bottom line 32, E4 at bottom', () => {
@@ -58,9 +57,4 @@ test('second in chord with stem down: lower head shifted left', () => {
 test('whole note has no stem', () => {
   const g = beatGeometry([p(0, 4)], 1, 0)
   expect(g.stemEndY).toBe(g.heads[0]!.y)
-})
-
-test('lowest Drop C note (C3, step -9) fits inside the block', () => {
-  expect(stepY(-9)).toBe(68)
-  expect(stepY(-9) + NOTATION.headRy).toBeLessThanOrEqual(4 * NOTATION.lineGap + NOTATION.below - 6)
 })

@@ -173,7 +173,7 @@ test('a chord bent by different amounts shows each amount, on separate arrows', 
 
 test('a two-digit ghost or harmonic beat is wide enough for its box', () => {
   expect(beatWidth(beat([{ string: 0, fret: 12, ghost: true }]))).toBeGreaterThanOrEqual(32 + 8)
-  expect(beatWidth(beat([{ string: 0, fret: 5, ghost: true }]))).toBe(30)
+  expect(beatWidth(beat([{ string: 0, fret: 5, ghost: true }]))).toBe(beatWidth(beat([{ string: 0, fret: 5 }])))
 })
 
 test('a vibrato after a bend stays inside its beat', () => {

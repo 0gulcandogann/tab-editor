@@ -2,8 +2,7 @@ import type { DurationValue } from '../core/model'
 import type { Accidental } from './accidentals'
 import { staffStep, type Spelled } from './pitch'
 
-export const NOTATION = { lineGap: 8, above: 72, below: 64, headRx: 4.6, headRy: 3.5, stemLen: 28 }
-export const NOTATION_BLOCK = NOTATION.above + 4 * NOTATION.lineGap + NOTATION.below
+export const NOTATION = { lineGap: 8, headRx: 4.6, headRy: 3.5, stemLen: 28 }
 
 export interface HeadGeom { step: number; y: number; xOffset: number; accidental: Accidental }
 export interface BeatGeom { heads: HeadGeom[]; stemUp: boolean; stemX: number; stemEndY: number; ledgerSteps: number[] }

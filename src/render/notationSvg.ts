@@ -3,12 +3,12 @@ import { meters, readingOrder } from '../core/order'
 import type { Cursor } from '../editor/cursor'
 import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
-import { measureAccidentals, type Accidental } from '../notation/accidentals'
-import { beamGroups } from '../notation/beaming'
-import { beatGeometry, NOTATION, stepY, type BeatGeom } from '../notation/geometry'
+import type { Accidental } from '../notation/accidentals'
+import type { BeatShape } from '../notation/barShape'
+import { NOTATION, stepY } from '../notation/geometry'
 import { clefShift, keyAlter, spell, staffStep, writtenPitch } from '../notation/pitch'
 import { escText, placementMarks } from './sectionMarks'
-import { TAB, TIME_SIG_WIDTH, staffTop, type BeatBox, type TabLayout } from './tabLayout'
+import { KEY_X, TAB, TIME_SIG_WIDTH, staffTop, tabTop, type BeatBox, type TabLayout } from './tabLayout'
 import { tremoloSlashes } from './techniques'
 
 const { lineGap, headRx, headRy, stemLen } = NOTATION
@@ -21,7 +21,7 @@ const ACC_GLYPH: Record<Exclude<Accidental, null>, string> = { sharp: '♯', fla
 
 const r = (n: number) => Math.round(n * 100) / 100
 
-interface Drawn { bb: BeatBox; beat: Beat; geom: BeatGeom | null; deadSteps: Set<number>; stepOfString: Map<number, number> }
+interface Drawn extends BeatShape { bb: BeatBox; beat: Beat }
 
 function restGlyph(beat: Beat, x: number, top: number): string {
   const v = beat.duration.value
@@ -50,13 +50,14 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
     const end = last ? last.x + last.width : TAB.clefWidth
 
     for (let i = 0; i < 5; i++) out += `<line class="n-line" x1="0" x2="${end}" y1="${top + i * lineGap}" y2="${top + i * lineGap}"/>`
-    out += `<line class="n-bar" x1="0" x2="0" y1="${top}" y2="${top + STAFF_H}"/>`
+    // notation and tab belong together: one line down their left side
+    out += `<line class="n-bar" x1="0.5" x2="0.5" y1="${top}" y2="${tabTop(sys) + (score.tuning.length - 1) * TAB.stringGap}"/>`
     out += bass
       ? `<text class="n-clef" x="16" y="${top + STAFF_H - 2}" text-anchor="middle">𝄢</text><text class="n-clef8" x="16" y="${top + STAFF_H + 10}" text-anchor="middle">8</text>`
       : `<text class="n-clef" x="16" y="${top + STAFF_H + 6}" text-anchor="middle">𝄞</text><text class="n-clef8" x="18" y="${top + STAFF_H + 25}" text-anchor="middle">8</text>`
     const steps = k > 0 ? SHARP_STEPS.slice(0, k) : FLAT_STEPS.slice(0, -k)
     steps.forEach((s, i) => {
-      out += `<text class="n-acc n-keysig" x="${TAB.clefWidth - 8 + i * 8 + 6}" y="${r(yOf(bass ? s - 2 : s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
+      out += `<text class="n-acc n-keysig" x="${KEY_X + i * 8}" y="${r(yOf(bass ? s - 2 : s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
     })
 
     // selection and cursor column first so they sit under the notes
@@ -72,7 +73,7 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
     }
 
     // where each beat's notes sit, for slurs and slides to the next beat
-    const placed = new Map<BeatBox, { beat: Beat; stepOfString: Map<number, number>; up: boolean }>()
+    const placed = new Map<BeatBox, { beat: Beat; stepOfString: Map<number, number>; up: boolean; crowded: boolean }>()
     for (const m of sys.measures) {
       const right = m.x + m.width
       out += `<line class="n-bar" x1="${right}" x2="${right}" y1="${top}" y2="${top + STAFF_H}"/>`
@@ -87,36 +88,12 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
       const measure = byId.get(refs[m.ref]!.measureId)!
       const beats = measure.voices[0]?.beats ?? []
       const boxes = sys.beats.filter(b => b.ref === m.ref)
-      const sounding = (b: Beat) => !b.rest && b.notes.length > 0
-      const spelled = beats.map(b => (sounding(b) ? b.notes.map(n => spell(writtenPitch(score, n.string, n.fret), k)) : []))
-      const accs = measureAccidentals(spelled, k)
-
-      const drawn: Drawn[] = boxes.map(bb => {
-        const beat = beats[bb.beat]!
-        const sp = spelled[bb.beat]!
-        const stepOfString = new Map<number, number>()
-        const deadSteps = new Set<number>()
-        beat.notes.forEach((n, i) => {
-          if (!sp[i]) return
-          const st = staffStep(sp[i]!) + shift
-          stepOfString.set(n.string, st)
-          if (n.dead) deadSteps.add(st)
-        })
-        const geom = sounding(beat) ? beatGeometry(sp.map((s, i) => ({ spelled: s, accidental: accs[bb.beat]![i] ?? null })), beat.duration.value, bb.x, shift) : null
-        return { bb, beat, geom, deadSteps, stepOfString }
-      })
+      const { shape } = m
+      const drawn: Drawn[] = boxes.map(bb => ({ ...shape.beats[bb.beat]!, bb, beat: beats[bb.beat]! }))
 
       // beams: a group shares one stem direction and one flat beam line
-      const groups = beamGroups(beats, ts)
-      const beamed = new Map<number, { up: boolean; beamY: number }>()
-      for (const g of groups) {
-        const ds = g.map(i => drawn.find(d => d.bb.beat === i)).filter((d): d is Drawn => !!d && !!d.geom)
-        if (ds.length < 2) continue
-        const up = ds.filter(d => d.geom!.stemUp).length * 2 >= ds.length
-        const beamY = up
-          ? Math.min(...ds.map(d => yOf(d.geom!.heads[d.geom!.heads.length - 1]!.step) - stemLen))
-          : Math.max(...ds.map(d => yOf(d.geom!.heads[0]!.step) + stemLen))
-        ds.forEach(d => beamed.set(d.bb.beat, { up, beamY }))
+      for (const g of shape.groups) {
+        const ds = g.map(i => drawn[i]!), { up, y } = ds[0]!.beam!, beamY = top + y
         const sx = (d: Drawn) => (up ? d.bb.x + headRx : d.bb.x - headRx)
         const y0 = up ? beamY : beamY - BEAM_H
         out += `<rect class="n-beam" x="${r(sx(ds[0]!))}" y="${r(y0)}" width="${r(sx(ds[ds.length - 1]!) - sx(ds[0]!) + 1)}" height="${BEAM_H}"/>`
@@ -137,39 +114,22 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         }
       }
 
-      // measure number above the staff, or above the highest head
-      // the highest ink in the measure: heads, and up stems or their beams
-      const tops = drawn.flatMap(d => {
-        if (!d.geom) return []
-        const highest = top + d.geom.heads[d.geom.heads.length - 1]!.y
-        const beam = beamed.get(d.bb.beat)
-        const up = beam ? beam.up : d.geom.stemUp
-        const ys = [highest - headRy]
-        if (up && d.beat.duration.value >= 2) ys.push(beam ? beam.beamY : highest - stemLen)
-        return ys
-      })
-      const numY = Math.min(top - 12, ...tops.map(y => y - 6))
-      let numX = m.x + 3
-      let barY = numY
-      const ref = refs[m.ref]!
+      // bar numbers stand in one row close to the staff; a section's name stands above them, clear of the notes under it
+      const ref = refs[m.ref]!, numY = top - 7
       if (m.placementStart) {
-        const sec = score.sections.find(x => x.id === ref.sectionId)
-        const full = sec?.name ?? ''
+        const full = score.sections.find(x => x.id === ref.sectionId)?.name ?? '', wide = 7.3
         const linked = score.songOrder.filter(p => p.sectionId === ref.sectionId).length > 1
         // a short section must not write over the name of the next one
         const next = sys.measures.find(o => o.x > m.x && o.placementStart)
-        const room = next ? Math.max(2, Math.floor((next.x - m.x - 6 - (linked ? 16 : 0)) / 6.6)) : Infinity
+        const room = next ? Math.max(2, Math.floor((next.x - m.x - 6 - (linked ? 16 : 0)) / wide)) : Infinity
         const name = full.length > room ? `${full.slice(0, room - 1).trimEnd()}…` : full
-        const labelW = name.length * 6.6 + (linked ? 16 : 0)
-        // the label goes one line above the bar number, or beside it when there is no room above
-        const above = numY - 12 >= 10
-        const labelY = above ? numY - 12 : Math.max(numY, 10)
-        if (!above) { numX = m.x + 3 + labelW + 6; barY = labelY }
-        out += `<text class="s-label" x="${m.x + 3}" y="${r(labelY)}">${name === full ? '' : `<title>${escText(full)}</title>`}${escText(name)}</text>`
-        if (linked) out += `<text class="s-linked" x="${r(m.x + 3 + name.length * 6.6 + 4)}" y="${r(labelY)}">⛓</text>`
+        const end = m.x + 10 + name.length * wide + (linked ? 16 : 0), under = sys.beats.filter(o => o.x + 8 > m.x && o.x - 16 < end).map(o => sys.measures.find(q => q.ref === o.ref)!.shape.beats[o.beat]!.top ?? 0)
+        const labelY = top + Math.min(-22, ...under.map(y => y - 9))
+        out += `<text class="s-label" x="${r(m.x + 1)}" y="${r(labelY)}">${name === full ? '' : `<title>${escText(full)}</title>`}${escText(name)}</text>`
+        if (linked) out += `<text class="s-linked" x="${r(m.x + 1 + name.length * wide + 5)}" y="${r(labelY)}">⛓</text>`
       }
-      out += `<text class="n-measure" x="${r(numX)}" y="${r(barY)}"${cursor ? ` data-ref="${m.ref}"` : ''}>${m.ref + 1}</text>`
-      if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${right - 2}" y="${r(barY)}" text-anchor="end">×${m.repeat}</text>`
+      out += `<text class="n-measure" x="${r(m.x + 1)}" y="${r(numY)}"${cursor ? ` data-ref="${m.ref}"` : ''}>${m.ref + 1}</text>`
+      if (m.repeat > 1 && m.placementEnd) out += `<text class="s-rep-count" x="${r(right - 1)}" y="${r(numY)}" text-anchor="end">×${m.repeat}</text>`
 
       // beats
       let tupletRun: Drawn[] = []
@@ -190,7 +150,7 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         let g = ''
         for (let s = -2; s >= st; s -= 2) g += `<line class="n-ledger" x1="${r(x - 5)}" x2="${r(x + 5)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
         for (let s = 10; s <= st; s += 2) g += `<line class="n-ledger" x1="${r(x - 5)}" x2="${r(x + 5)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
-        const other = spelled.flat().some(o => o.letter === sp.letter && o.octave === sp.octave && o.alter !== sp.alter)
+        const other = shape.beats.flatMap(o => o.spelled).some(o => o.letter === sp.letter && o.octave === sp.octave && o.alter !== sp.alter)
         if (sp.alter !== keyAlter(sp.letter, k) || other) g += `<text class="n-gacc" x="${r(x - 7)}" y="${r(y + 3)}" text-anchor="middle">${ACC_GLYPH[sp.alter > 0 ? 'sharp' : sp.alter < 0 ? 'flat' : 'natural']}</text>`
         const sx = x + 2.8, tip = y - 17
         g += `<ellipse class="n-head" cx="${r(x)}" cy="${r(y)}" rx="3" ry="2.3" transform="rotate(-20 ${r(x)} ${r(y)})"/><line class="n-stem" x1="${r(sx)}" x2="${r(sx)}" y1="${r(y)}" y2="${r(tip)}"/>`
@@ -211,9 +171,9 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         }
 
         const v = beat.duration.value
-        const beam = beamed.get(bb.beat)
+        const beam = d.beam && { up: d.beam.up, beamY: top + d.beam.y }
         const up = beam ? beam.up : geom.stemUp
-        placed.set(bb, { beat, stepOfString: d.stepOfString, up })
+        placed.set(bb, { beat, stepOfString: d.stepOfString, up, crowded: geom.heads.some(h => h.accidental) })
 
         for (const s of geom.ledgerSteps) out += `<line class="n-ledger" x1="${r(bb.x - 8)}" x2="${r(bb.x + 8)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
 
@@ -290,7 +250,7 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         const st2 = next?.stepOfString.get(n.string)
         const y1 = yOf(st)
         const x1 = bb.x + headRx + 1
-        const x2 = st2 !== undefined ? nextBox!.x - headRx - 1 : Math.min(bb.x + headRx + 16, sysRight - 1)
+        const x2 = st2 !== undefined ? nextBox!.x - headRx - 1 - (n.slide === 'to-next' && next!.crowded ? 11 : 0) : Math.min(bb.x + headRx + 16, sysRight - 1)
         const y2 = st2 !== undefined ? yOf(st2) : y1
         if (n.hammerPull) {
           // over the heads when the stem points down, under them when it points up
