@@ -11,6 +11,8 @@
 <p align="center">
   <a href="https://github.com/0gulcandogann/tab-editor/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
+  <a href="#download">Install</a>
+  &nbsp;·&nbsp;
   <a href="#tab-from-a-video">Tab from a video</a>
   &nbsp;·&nbsp;
   <a href="#import-guitar-pro-and-text-tab">Import</a>
@@ -46,6 +48,7 @@ It runs on Windows, macOS and Linux, and in the browser.
 - **Import** of Guitar Pro files (3 to 8) and text tab. See [Import](#import-guitar-pro-and-text-tab).
 - **Export** to SVG, PNG, plain-text tab, or print and PDF.
 - **Earlier versions.** While you edit and save, earlier versions of a song are kept on your computer. Look at one in *Settings*, under *Earlier versions*, and go back to it with a click; what you had until then is kept too.
+- **Sheets that read well.** Lines are filled like printed music, longer notes stand wider, and the rhythm is beamed under the tab as well.
 - **Light and dark themes**, or the same as your system.
 - **Tab from a video or a screenshot** (desktop app). Record your screen, drop a video or paste a screenshot, and the tab written in it becomes a new section that you can edit. See [how it works](#tab-from-a-video).
 - **Room for the tab.** Resize the side panels, or hide them with one click.
@@ -61,13 +64,53 @@ It runs on Windows, macOS and Linux, and in the browser.
 |---|---|
 | Windows 10 and 11 | `tab.editor_<version>_x64-setup.exe` |
 | macOS 10.15 or later (Apple Silicon and Intel) | `tab.editor_<version>_universal.dmg` |
-| Linux | `tab.editor_<version>_amd64.deb` or `.AppImage` |
+| Ubuntu, Debian, Mint and others that use `.deb` (64-bit Intel or AMD) | `tab.editor_<version>_amd64.deb` |
+| Other Linux systems (64-bit Intel or AMD) | `tab.editor_<version>_amd64.AppImage` |
 
-Get them from the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest). The apps are not code-signed yet (see the [code signing policy](#code-signing-policy)), so the first launch needs one extra step:
+All of them are on the [latest release](https://github.com/0gulcandogann/tab-editor/releases/latest) page, under *Assets*. The other files there (`.sig`, `latest.json`, `.app.tar.gz`) are for the app's own updates; you do not need them.
 
-- **Windows:** if SmartScreen warns about an unknown publisher, choose *More info*, then *Run anyway*.
-- **macOS:** if the app is reported as damaged or from an unidentified developer, run `xattr -cr "/Applications/tab.editor.app"` once, or right-click the app and choose *Open*.
-- **Linux:** install the `.deb`, or make the AppImage executable with `chmod +x tab.editor_*.AppImage` and run it.
+The apps are not code-signed yet (see the [code signing policy](#code-signing-policy)). That is why Windows and macOS warn you the first time; the steps below show how to get past it.
+
+### Install on Windows
+
+1. Download `tab.editor_<version>_x64-setup.exe` and double-click it.
+2. If a blue window says *Windows protected your PC*, click **More info**, then **Run anyway**.
+3. Click through the installer. It installs for your user only, so it asks for no administrator password.
+4. Open **tab.editor** from the Start menu or the desktop.
+
+### Install on macOS
+
+1. Download `tab.editor_<version>_universal.dmg` and open it.
+2. Drag **tab.editor** onto the **Applications** folder.
+3. Open **Terminal** (press `Cmd` + `Space` and type *Terminal*), paste this line and press `Enter`:
+
+   ```bash
+   xattr -cr "/Applications/tab.editor.app"
+   ```
+
+   macOS marks everything that comes from the internet, and says of an unsigned app that it is damaged or that its developer cannot be verified. This line takes the mark off tab.editor, and only off tab.editor.
+4. Open **tab.editor** from *Applications*.
+
+If you record your screen for [Tab from a video](#tab-from-a-video), macOS may ask for permission first: allow it. The setting is under *Privacy & Security* in *System Settings*.
+
+### Install on Linux
+
+With the `.deb` (Ubuntu 22.04, Debian 12 or newer): open a terminal in the folder you downloaded it to.
+
+```bash
+sudo apt install ./tab.editor_*_amd64.deb
+```
+
+Then open **tab.editor** from your applications.
+
+With the AppImage: make it executable once, then start it.
+
+```bash
+chmod +x tab.editor_*_amd64.AppImage
+./tab.editor_*_amd64.AppImage
+```
+
+If it says that `libfuse.so.2` is missing, install it with `sudo apt install libfuse2` (`libfuse2t64` on Ubuntu 24.04), or start it with `--appimage-extract-and-run` behind the name.
 
 ### New versions
 
