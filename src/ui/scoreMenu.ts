@@ -7,22 +7,22 @@ let closeOpen: (() => void) | null = null
 /** Closes the pop-up that is open, if any. */
 export const closePopup = () => closeOpen?.()
 
-function popup(root: HTMLElement, x: number, y: number, el: HTMLElement): () => void {
+export function popup(root: HTMLElement, x: number, y: number, el: HTMLElement, gone?: (by?: Event) => void): () => void {
   closePopup()
   const life = new AbortController(), { signal } = life
-  const close = () => { life.abort(); el.remove(); if (closeOpen === close) closeOpen = null }
+  const close = (by?: Event) => { if (signal.aborted) return; life.abort(); el.remove(); if (closeOpen === close) closeOpen = null; gone?.(by) }
   closeOpen = close
   root.append(el)
   const w = el.offsetWidth, h = el.offsetHeight
   el.style.left = `${Math.max(6, Math.min(x, innerWidth - w - 6))}px`
   el.style.top = `${Math.max(6, y + h > innerHeight - 6 ? y - h : y)}px`
-  window.addEventListener('mousedown', e => { if (!el.contains(e.target as Node)) close() }, { signal, capture: true })
-  window.addEventListener('blur', close, { signal })
-  window.addEventListener('resize', close, { signal })
+  window.addEventListener('mousedown', e => { if (!el.contains(e.target as Node)) close(e) }, { signal, capture: true })
+  window.addEventListener('blur', () => close(), { signal })
+  window.addEventListener('resize', () => close(), { signal })
   window.addEventListener('wheel', e => { if (!el.contains(e.target as Node)) close() }, { signal, passive: true, capture: true })
   el.addEventListener('mousedown', e => e.preventDefault()) // the keyboard stays with the score
   el.addEventListener('contextmenu', e => e.preventDefault())
-  return close
+  return () => close()
 }
 
 export function openMenu(root: HTMLElement, x: number, y: number, items: MenuItem[]): void {

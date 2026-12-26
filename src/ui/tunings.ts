@@ -11,8 +11,12 @@ const taken = (name: string) => Object.hasOwn(TUNINGS, name) || name === OWN
 
 export const sameTuning = (a: number[], b: number[]) => a.length === b.length && a.every((t, i) => t === b[i])
 export const isTuning = (t: unknown): t is number[] => Array.isArray(t) && t.length >= 1 && t.length <= 10 && t.every(n => Number.isInteger(n) && n >= 0 && n <= 127)
-/** The strings from low to high, the way players say a tuning. */
-export const spellTuning = (tuning: number[]) => [...tuning].reverse().map(pitchName).join(' ')
+const FLAT: Record<string, string> = { 'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb' }
+/** The strings from low to high, the way players say a tuning: Eb Standard is Eb Ab Db, but Drop C# is C# G# C#. */
+export function spellTuning(tuning: number[]): string {
+  const names = [...tuning].reverse().map(pitchName), like = (n: string) => sameTuning(TUNINGS[n]!, tuning)
+  return names.map(n => (like('Eb Standard') || like('C Standard') ? FLAT[n] ?? n : n)).join(' ')
+}
 
 export function ownTunings(storage: Store): OwnTuning[] {
   try {
@@ -37,14 +41,23 @@ export const tuningByName = (storage: Store, name: string): number[] | undefined
 export const nameOfTuning = (storage: Store, tuning: number[]): string | undefined =>
   ownTunings(storage).find(o => sameTuning(o.tuning, tuning))?.name ?? Object.keys(TUNINGS).find(n => sameTuning(TUNINGS[n]!, tuning))
 
+const OWN_GROUP = 'Your own'
 /** All tunings by kind, the user's own last. */
 export function tuningOptions(storage: Store): HTMLOptGroupElement[] {
   const group = (label: string, names: string[]) => {
     const g = document.createElement('optgroup')
     g.label = label
-    g.append(...names.map(n => { const o = document.createElement('option'); o.value = o.textContent = n; return o }))
+    g.append(...names.map(n => {
+      const o = document.createElement('option'), t = tuningByName(storage, n)
+      o.value = o.textContent = n
+      // in the list, under the name of its group, the name can be shorter
+      const short = n === 'Bass' ? '4 strings' : n.replace(/^(?:\d strings|Bass), /, '')
+      if (short !== n && label !== OWN_GROUP) o.dataset.short = short[0]!.toUpperCase() + short.slice(1)
+      if (t) o.dataset.hint = spellTuning(t)
+      return o
+    }))
     return g
   }
   const own = ownTunings(storage)
-  return [...TUNING_GROUPS.map(g => group(g.name, Object.keys(g.tunings))), ...(own.length ? [group('Your own', own.map(o => o.name))] : [])]
+  return [...TUNING_GROUPS.map(g => group(g.name, Object.keys(g.tunings))), ...(own.length ? [group(OWN_GROUP, own.map(o => o.name))] : [])]
 }

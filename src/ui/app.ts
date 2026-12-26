@@ -27,6 +27,7 @@ import { ICONS, noteIcon, TOOL_ICONS } from './icons'
 import { applyTheme, onSystemTheme, themeChoice, type ThemeChoice } from './theme'
 import { createHistory, memoryHistory, type HistoryStore } from '../io/history'
 import { openSettings, type Page } from './settings'
+import { mountDropdowns } from './dropdown'
 import { mountPalette } from './palette'
 import { mountPanels, type Side } from './panels'
 import { createPluginHost, keyName } from '../plugins/host'
@@ -185,7 +186,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
         </div></span>
       <span class="spacer"></span>
       <label class="chip"><span class="word">tuning</span> <select data-action="tuning"></select></label>
-      <label class="chip"><span class="word">key</span> <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
+      <label class="chip"><span class="word">key</span> <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}"${i === 7 ? '' : ` data-hint="${Math.abs(i - 7)} ${i > 7 ? '♯' : '♭'}"`}>${esc(n)}</option>`).join('')}</select></label>
       <label class="chip" data-role="time-chip"><span class="word">time</span> <select data-action="time"></select></label>
       <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K <span class="word">commands</span></button>
       <button class="chip gear" data-action="settings" title="settings (Ctrl+,)" aria-label="Settings">${ICONS.settings}</button>
@@ -223,6 +224,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     jumpTo: (ref, keepBeat) => { pending = null; cursor = { ...collapse(cursor), ref, beat: keepBeat ? cursor.beat : 0 }; aim = !keepBeat; render() },
     signal,
   })
+
+  mountDropdowns(signal)
 
   // ---- plugins ----
   let lastSelKey = ''

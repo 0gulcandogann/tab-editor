@@ -251,6 +251,12 @@ svg.tab { cursor: text; }
 .ctx button:hover:not(:disabled), .ctx button.on { background: var(--accent-12); color: var(--ink); } .ctx button:disabled { opacity: .45; }
 .ctx kbd { color: var(--ink-60); font: 11px var(--mono); } .ctx hr { width: calc(100% - 16px); margin: 4px 8px; border: 0; border-top: 1px solid var(--ink-10); }
 .ctx-lengths { display: flex; justify-content: space-between; padding: 2px; } .ctx-lengths button { flex: 1; justify-content: center; padding: 6px 0; }
+.ctx.drop { min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 5px; border-radius: 10px; }
+.drop-item { display: flex; align-items: center; justify-content: space-between; gap: 28px; position: relative; padding: 6px 10px 6px 24px; border-radius: 6px; white-space: nowrap; cursor: pointer; } .drop-item small { color: var(--ink-40); font: 11px var(--mono); }
+.drop-item.on { background: var(--accent-12); color: var(--ink); } .drop-item.on small { color: var(--ink-60); }
+.drop-item[aria-selected="true"] { color: var(--ink); font-weight: 500; } .drop-item[aria-selected="true"]::before { content: ''; position: absolute; left: 10px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--accent); }
+.drop-head { padding: 10px 10px 4px 24px; color: var(--ink-40); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; } .drop > [role="group"]:first-child .drop-head { padding-top: 5px; }
+label.chip { cursor: pointer; } label.chip.open, select.open { border-color: var(--ink-40) !important; } label.chip.open { color: var(--ink); background: var(--ink-10); }
 .ctx button[aria-pressed="true"] { background: var(--accent-12); color: var(--ink); }
 .ctx.frets { min-width: 0; display: grid; grid-template-columns: repeat(5, 38px); gap: 1px; } .ctx.frets button { justify-content: center; padding: 6px 0; font-variant-numeric: tabular-nums; } .ctx.frets .wide { grid-column: span 3; } .ctx.frets .wide:last-child { grid-column: span 2; }
 
@@ -385,6 +391,7 @@ button.chip:hover:not(:disabled), label.chip:hover { border-color: var(--ink-25)
 @media (prefers-reduced-motion: no-preference) {
   .settings, .ai-settings, .tfv { animation: veil .14s ease-out; }
   .set-box, .ai-box, .tfv-box { animation: rise .16s ease-out; }
+  .ctx, .file-menu:not([hidden]), .export-menu:not([hidden]) { animation: drop-in .12s ease-out; } .ctx.up { animation-name: drop-up; }
   .set-part { animation: part .32s cubic-bezier(.2, .8, .3, 1) backwards; animation-delay: calc(var(--n) * 35ms); }
   .set-part.asked .set-title h3 { animation: asked 1.6s ease-out; }
   /* the cursor walks over the notes of the picture under the mouse */
@@ -396,6 +403,8 @@ button.chip:hover:not(:disabled), label.chip:hover { border-color: var(--ink-25)
 }
 @keyframes veil { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(8px); } }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-5px); } }
+@keyframes drop-up { from { opacity: 0; transform: translateY(5px); } }
 @keyframes part { from { opacity: 0; transform: translateY(6px); } }
 @keyframes asked { from { color: var(--accent); } }
 @keyframes turn { to { transform: rotate(1turn); } }
