@@ -60,6 +60,8 @@ interface Placed { bb: BeatBox; beat: Beat }
 /** Every technique mark of one system. `top` is the top string's y. */
 export function renderTechniques(score: Score, sys: System, top: number, yOf: (s: number) => number): string {
   const refs = readingOrder(score), here = new Set(sys.measures.map(m => refs[m.ref]!.measureId)), byId = new Map(score.measures.filter(m => here.has(m.id)).map(m => [m.id, m]))
+  // the beat after this line: whether a note goes up or down to it is known even though it is drawn elsewhere
+  const after = refs[(sys.measures.at(-1)?.ref ?? refs.length) + 1]?.measureId, onward = score.measures.find(m => m.id === after)?.voices[0]?.beats[0]
   const beats: Placed[] = sys.beats.map(bb => ({ bb, beat: byId.get(refs[bb.ref]!.measureId)!.voices[0]!.beats[bb.beat]! }))
   const sysRight = sys.measures.length ? sys.measures[sys.measures.length - 1]!.x + sys.measures[sys.measures.length - 1]!.width : 0
   const peak = top - ROWS.bendTip
@@ -158,17 +160,17 @@ export function renderTechniques(score: Score, sys: System, top: number, yOf: (s
           ? `<line class="t-slide" x1="${r(gx + graceW(n) / 2 - 1)}" y1="${r(y + (n.grace.fret < n.fret ? 4 : -4))}" x2="${r(x1 + 3)}" y2="${r(y + (n.grace.fret < n.fret ? -4 : 4))}"/>`
           : `<path class="t-slur" d="M${r(gx)} ${r(y - 7)} Q${r((gx + bb.x) / 2)} ${r(y - 14)} ${r(bb.x - 2)} ${r(y - 8)}"/>`
       }
-      const to = next?.beat.notes.find(m => m.string === n.string)
+      const to = next?.beat.notes.find(m => m.string === n.string), goal = to ?? (next ? undefined : onward?.notes.find(m => m.string === n.string))
       // the other end of an arc or slide: the next note on this string, or a short way to the right
       const endX = to ? next!.bb.x - leftOf(to) : Math.min(bb.x + hb + 14, sysRight - 1)
       if (n.hammerPull) {
         const x1 = bb.x, x2 = to ? next!.bb.x : endX
         const mid = (x1 + x2) / 2
         out += `<path class="t-slur" d="M${r(x1 + 2)} ${r(y - 9)} Q${r(mid)} ${r(y - 22)} ${r(x2 - 2)} ${r(y - 9)}"/>`
-        out += label('t-hp', mid, y - 19, !to || to.fret >= n.fret ? 'H' : 'P')
+        out += label('t-hp', mid, y - 19, !goal || goal.fret >= n.fret ? 'H' : 'P')
       }
       if (n.slide === 'to-next') {
-        const rising = !to || to.fret > n.fret
+        const rising = !goal || goal.fret > n.fret
         out += `<line class="t-slide" x1="${r(bb.x + hb + 1)}" y1="${r(y + (rising ? 4 : -4))}" x2="${r(endX - 1)}" y2="${r(y + (rising ? -4 : 4))}"/>`
       }
       if (n.slide === 'out') out += `<line class="t-slideout" x1="${r(bb.x + hb + 2)}" y1="${r(y - 2)}" x2="${r(bb.x + hb + 12)}" y2="${r(y + 6)}"/>`

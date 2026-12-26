@@ -83,7 +83,7 @@ test('the buttons of the new techniques do what their keys do, and light up', ()
   note('7')
   for (const key of ['shift+h', 'shift+n', 'shift+v', 'a', 'm', 'w']) { click(m.root.querySelector(`[data-key="${key}"]`)); expect(m.root.querySelector(`[data-key="${key}"]`)!.getAttribute('aria-pressed'), key).toBe('true') }
   expect(m.app.store.get().measures[0]!.voices[0]!.beats[0]).toMatchObject({ tremolo: 16, whammy: { semitones: -1 }, notes: [{ tap: true, pinch: true, trill: { fret: 9 }, grace: { fret: 5 } }] })
-  expect(m.root.querySelector('[data-key="w"]')!.textContent).toBe('∨ -½')
+  expect(m.root.querySelector('[data-key="w"]')!.textContent).toBe('-½')
 })
 
 test('bars copied from a song with more strings are refused with a reason, and the song still opens', async () => {

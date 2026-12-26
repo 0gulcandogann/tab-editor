@@ -130,7 +130,7 @@ export function layoutTab(score: Score, width: number, opts: { slots?: boolean }
       if (!box.slot && opts.slots && box.ref === refs.length - 1) box.slot = { x: Math.min(at + 18, width - 10), bar: true }
     }
     const ink = bars.flatMap(b => b.box.shape.beats.filter(s => s.geom)), top = Math.min(0, ...ink.map(s => s.top!)), bottom = Math.max(0, ...ink.map(s => s.bottom!))
-    const above = Math.max(LEAST.above, Math.ceil(-top) + (bars.some(b => b.box.placementStart) ? 24 : 10)), below = Math.max(LEAST.below, Math.ceil(bottom - STAFF) + 12)
+    const named = bars.some(b => b.box.placementStart), above = Math.max(LEAST.above + (named ? 8 : 0), Math.ceil(-top) + (named ? 24 : 10)), below = Math.max(LEAST.below, Math.ceil(bottom - STAFF) + 12)
     const band = bandOf(bars.flatMap(b => b.beats)), height = above + STAFF + below + band + tab
     systems.push({ y, height, above, below, band, measures: bars.map(b => b.box), beats: boxes, first: n === 0 })
     y += height + TAB.systemGap

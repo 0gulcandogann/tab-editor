@@ -106,7 +106,7 @@ test('the theme choice in Settings switches data-theme and stores it', () => {
   // only in Settings, not in the top bar as well
   expect(root.querySelector('.topbar [data-action="theme"]')).toBeNull()
   ;(root.querySelector('[data-action="settings"]') as HTMLButtonElement).click()
-  const dark = root.querySelector<HTMLInputElement>('.seg input[value="dark"]')!
+  const dark = root.querySelector<HTMLInputElement>('.themes input[value="dark"]')!
   dark.checked = true; dark.dispatchEvent(new Event('change'))
   expect(document.documentElement.dataset.theme).toBe('dark')
   expect(localStorage.getItem('tab-editor.theme')).toBe('dark')
@@ -314,10 +314,10 @@ test('a paste that something else already took (an image for a panel) does not p
 test('the bend button shows the amount of the cursor note; ghost, let ring and harmonic buttons exist', () => {
   const { root } = mount()
   const bendBtn = () => root.querySelector<HTMLButtonElement>('.toolbar [data-key="b"]')!.textContent
-  expect(bendBtn()).toBe('b bend')
+  expect(bendBtn()).toBe('bend')
   press('7')
-  press('b'); expect(bendBtn()).toBe('b full')
-  press('b'); expect(bendBtn()).toBe('b ½')
+  press('b'); expect(bendBtn()).toBe('full')
+  press('b'); expect(bendBtn()).toBe('½')
   for (const k of ['g', 'i', 'n']) expect(root.querySelector(`.toolbar [data-key="${k}"]`)).not.toBeNull()
 })
 

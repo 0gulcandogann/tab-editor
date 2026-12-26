@@ -186,3 +186,12 @@ test('a vibrato after a bend stays inside its beat', () => {
   expect(end).toBeLessThanOrEqual(b0!.x + b0!.width / 2 + 2)
   expect(end).toBeLessThan(b1!.x - b1!.width / 2 + 4)
 })
+
+test('a pull-off or a slide at the end of a line knows the note on the next line', () => {
+  const s = song([beat([{ string: 1, fret: 3, hammerPull: true }])]), sec = s.sections[0]!
+  s.measures.push({ id: 'next', voices: [{ beats: [beat([{ string: 1, fret: 0 }])] }] })
+  sec.measureIds.push('next')
+  const l = layoutTab(s, 150)
+  expect(l.systems).toHaveLength(2)
+  expect(texts(renderTabSvg(s, l, null), 't-hp')).toEqual(['P'])
+})

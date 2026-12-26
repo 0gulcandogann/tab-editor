@@ -62,3 +62,18 @@ test('tied note renders in parentheses; time signature and TAB clef are drawn', 
 test('svg has no hard-coded colors', () => {
   expect(render()).not.toMatch(/fill="#|stroke="#/)
 })
+
+test('the rhythm under the tab is beamed like the notation, and a triplet has one number', () => {
+  const s = scoreWith(1, 8), beats = s.measures[0]!.voices[0]!.beats
+  beats.forEach((b, i) => { b.rest = false; b.notes = [{ string: 2, fret: i }] })
+  const plain = render(s, null)
+  expect(count(plain, 'class="t-beam"')).toBe(count(plain, 'class="n-beam"'))
+  expect(count(plain, 'class="t-flag"')).toBe(0)
+  beats.splice(3)
+  beats.forEach(b => { b.duration = { value: 8, dots: 0, tuplet: { n: 3, of: 2 } } })
+  const three = render(s, null)
+  expect(count(three, 'class="t-mark"')).toBe(1)
+  expect(count(three, 'class="t-tuplet"')).toBe(1)
+  beats.splice(1)
+  expect(count(render(s, null), 'class="t-flag"')).toBe(1)
+})

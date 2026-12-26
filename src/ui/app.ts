@@ -23,7 +23,7 @@ import { openImport } from './importDialog'
 import type { Updater } from '../io/updates'
 import { mountUpdates, type UpdateBar } from './updateBar'
 import { standaloneSvg, svgToPng, systemSvgs } from '../render/exportSvg'
-import { ICONS, noteIcon } from './icons'
+import { ICONS, noteIcon, TOOL_ICONS } from './icons'
 import { applyTheme, onSystemTheme, themeChoice, type ThemeChoice } from './theme'
 import { createHistory, memoryHistory, type HistoryStore } from '../io/history'
 import { openSettings, type Page } from './settings'
@@ -43,29 +43,29 @@ const TOOLS: { key: string; label: string; name: string }[][] = [
     { key: '=', label: 'longer', name: 'Longer note' },
     { key: '-', label: 'shorter', name: 'Shorter note' },
     { key: '.', label: 'dot', name: 'Dotted note' },
-    { key: 't', label: '3 triplet', name: 'Triplet' },
+    { key: 't', label: 'triplet', name: 'Triplet' },
   ],
   [
-    { key: 'l', label: '⌒ tie', name: 'Tie to the previous note' },
+    { key: 'l', label: 'tie', name: 'Tie to the previous note' },
     { key: 'r', label: 'rest', name: 'Rest' },
   ],
   [
     { key: 'p', label: 'PM', name: 'Palm mute' },
     { key: 'h', label: 'h/p', name: 'Hammer-on or pull-off' },
-    { key: 's', label: '/ slide', name: 'Slide' },
-    { key: 'b', label: 'b bend', name: 'Bend: press again for another amount' },
-    { key: 'v', label: '~ vib', name: 'Vibrato' },
+    { key: 's', label: 'slide', name: 'Slide' },
+    { key: 'b', label: 'bend', name: 'Bend: press again for another amount' },
+    { key: 'v', label: 'vib', name: 'Vibrato' },
   ],
   [
-    { key: 'a', label: '♪ grace', name: 'Grace note: type its fret; again for a slide' },
-    { key: 'shift+v', label: 'tr trill', name: 'Trill: type the other fret' },
-    { key: 'shift+h', label: 'T tap', name: 'Tapping' },
-    { key: 'm', label: '≡ tremolo', name: 'Tremolo picking: press again for another speed' },
-    { key: 'w', label: '∨ bar', name: 'Whammy bar: press again for another move' },
+    { key: 'a', label: 'grace', name: 'Grace note: type its fret; again for a slide' },
+    { key: 'shift+v', label: 'trill', name: 'Trill: type the other fret' },
+    { key: 'shift+h', label: 'tap', name: 'Tapping' },
+    { key: 'm', label: 'tremolo', name: 'Tremolo picking: press again for another speed' },
+    { key: 'w', label: 'bar', name: 'Whammy bar: press again for another move' },
   ],
   [
-    { key: 'x', label: 'x dead', name: 'Dead note' },
-    { key: 'g', label: '( ) ghost', name: 'Ghost note' },
+    { key: 'x', label: 'dead', name: 'Dead note' },
+    { key: 'g', label: 'ghost', name: 'Ghost note' },
     { key: 'i', label: 'let ring', name: 'Let ring' },
     { key: 'n', label: 'N.H.', name: 'Natural harmonic' },
     { key: 'shift+n', label: 'P.H.', name: 'Pinch harmonic' },
@@ -200,7 +200,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     <div class="body">
       <nav class="side"><div class="label">sections</div><div data-role="sections"></div></nav>
       <main class="main">
-        <div class="toolbar">${TOOLS.map((g, i) => `<div class="tools">${i ? '' : '<span class="tool on" data-role="duration" title="Length of the notes you write"></span>'}${g.map(t => `<button class="tool" data-key="${esc(t.key)}" title="${esc(t.name)} (${esc(keyText(t.key))})">${esc(t.label)}</button>`).join('')}</div>`).join('')}</div>
+        <div class="toolbar">${TOOLS.map((g, i) => `<div class="tools">${i ? '' : '<span class="tool on" data-role="duration" title="Length of the notes you write"></span>'}${g.map(t => `<button class="tool" data-key="${esc(t.key)}" title="${esc(t.name)} (${esc(keyText(t.key))})">${TOOL_ICONS[t.key] ?? ''}<span>${esc(t.label)}</span></button>`).join('')}</div>`).join('')}</div>
         <div class="scroll"><div class="editor" data-role="editor"></div></div>
       </main>
       <aside class="plugins">
@@ -320,8 +320,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const curBeat = score.measures.find(m => m.id === curRef?.measureId)?.voices[0]?.beats[cursor.beat]
     const curNote = curBeat?.notes.find(n => n.string === cursor.string), has = toolsOn(curNote, curBeat, d)
     for (const b of root.querySelectorAll<HTMLElement>('.toolbar [data-key]')) if (b.dataset.key! in has) b.setAttribute('aria-pressed', String(has[b.dataset.key!]))
-    $<HTMLElement>('.toolbar [data-key="b"]').textContent = curNote?.bend ? `b ${bendLabel(curNote.bend.semitones)}` : 'b bend'
-    $<HTMLElement>('.toolbar [data-key="w"]').textContent = curBeat?.whammy ? `∨ ${whammyLabel(curBeat.whammy.semitones)}` : '∨ bar'
+    $<HTMLElement>('.toolbar [data-key="b"] span').textContent = curNote?.bend ? bendLabel(curNote.bend.semitones) : 'bend'
+    $<HTMLElement>('.toolbar [data-key="w"] span').textContent = curBeat?.whammy ? whammyLabel(curBeat.whammy.semitones) : 'bar'
     $<HTMLElement>('[data-role=\"duration\"]').innerHTML = `${noteIcon(d.value)}<span>${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}</span>`
     showTuning(score.tuning)
     keySel.value = String(score.keySignature)

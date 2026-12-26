@@ -1,7 +1,9 @@
-/** The Settings window: how the app looks, new versions, earlier versions of the song, AI, and what this is. */
+/** The Settings window, one page: how the app looks, new songs, new versions, earlier versions of the song, AI, and what this is. */
 import { parseScore } from '../core/format'
 import type { Score } from '../core/model'
-import { tuningOptions } from './tunings'
+import mark from './app-mark.png'
+import { drawStrings, themeArt } from './settingsArt'
+import { spellTuning, tuningByName, tuningOptions } from './tunings'
 import type { History, VersionInfo } from '../io/history'
 import { DOWNLOAD_PAGE } from '../io/updates'
 import type { AiAccess } from '../plugins/api'
@@ -64,68 +66,67 @@ const WHY = { edit: 'while editing', save: 'saved', before: 'before it was repla
 export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page = 'general'): void {
   root.querySelector('.settings')?.remove()
   const back = document.activeElement, cleanups: (() => void)[] = []
-  const PAGES: [Page, string, (() => HTMLElement[]) | null][] = [
-    ['general', 'General', general], ['updates', 'Updates', deps.updates ? updates : null], ['history', 'History', history],
-    ['ai', 'AI', deps.ai ? ai : null], ['about', 'About', about],
+  const PARTS: [Page, string, string, (() => HTMLElement[]) | null][] = [
+    ['general', 'Look', 'Exported pictures are always light.', look],
+    ['general', 'New songs', 'The open song does not change.', newSongs],
+    ['updates', 'New versions', '', deps.updates ? updates : null],
+    ['history', 'Earlier versions', `Of ${deps.songName()}, kept on this computer while you edit and save. Older ones get fewer.`, history],
+    ['ai', 'AI', 'Only Tab from image or video uses it. Everything else works without.', deps.ai ? ai : null],
+    ['about', 'About', '', about],
   ]
-  const shown = PAGES.filter(p => p[2])
-  const nav = el('nav', { class: 'set-nav' }), page = el('div', { class: 'set-page' })
-  nav.setAttribute('aria-label', 'Settings')
-  const close = () => { leave(); dlg.remove(); off?.(); if (back instanceof HTMLElement) back.focus() }
+  const close = () => { for (const fn of cleanups.splice(0)) fn(); dlg.remove(); if (back instanceof HTMLElement) back.focus() }
   const x = button('×', close, 'set-close')
   x.setAttribute('aria-label', 'Close settings')
-  const box = el('div', { class: 'set-box' }, nav, page, x), dlg = el('div', { class: 'settings' }, box)
+  const page = el('div', { class: 'set-page' }), head = el('header', { class: 'set-head' }, el('h2', { text: 'Settings' }), x)
+  const box = el('div', { class: 'set-box' }, head, page), dlg = el('div', { class: 'settings' }, box)
   dlg.setAttribute('role', 'dialog')
   dlg.setAttribute('aria-modal', 'true')
   dlg.tabIndex = -1 // a click beside the controls keeps the keyboard here
   dlg.setAttribute('aria-label', 'Settings')
+  page.addEventListener('scroll', () => head.classList.toggle('over', page.scrollTop > 4), { passive: true })
 
-  const leave = () => { for (const fn of cleanups.splice(0)) fn() }
-  function go(id: Page) {
-    leave()
-    const [, title, build] = shown.find(p => p[0] === id) ?? shown[0]!
-    for (const b of nav.children) b.setAttribute('aria-current', String((b as HTMLElement).dataset.page === id))
-    page.replaceChildren(el('h2', { text: title }), ...build!())
-    page.scrollTop = 0
-  }
-  for (const [id, title] of shown) { const b = button(title, () => go(id), ''); b.dataset.page = id; nav.append(b) }
-  const mark = () => nav.querySelector('[data-page="updates"]')?.classList.toggle('news', deps.updates?.state().is === 'found')
-  mark()
-  const off = deps.updates?.subscribe(mark)
-
-  // ---- pages ----
-  function general(): HTMLElement[] {
+  // ---- the parts of the page ----
+  function look(): HTMLElement[] {
     const themes: [ThemeChoice, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as system']]
-    const group = el('div', { class: 'seg' })
+    const group = el('div', { class: 'themes' })
     group.setAttribute('role', 'radiogroup')
+    group.setAttribute('aria-label', 'Theme')
     for (const [value, label] of themes) {
       const i = el('input')
       Object.assign(i, { type: 'radio', name: 'theme', value, checked: deps.theme() === value })
-      i.addEventListener('change', () => deps.setTheme(value))
-      const shown = el('span')
-      shown.innerHTML = ICONS[value]
-      shown.append(label)
-      group.append(el('label', {}, i, shown))
+      i.addEventListener('change', () => softly(() => deps.setTheme(value)))
+      const frame = el('span', { class: 'theme-frame' }), name = el('span', { class: 'theme-name' })
+      frame.innerHTML = themeArt(value)
+      name.innerHTML = ICONS[value]
+      name.append(label)
+      group.append(el('label', { class: 'theme' }, i, frame, name))
     }
-    const tuning = el('select')
+    return [group]
+  }
+
+  function newSongs(): HTMLElement[] {
+    const tuning = el('select'), neck = el('div', { class: 'neck' }), notes = el('span', { class: 'set-value' })
     tuning.append(...tuningOptions(localStorage))
     tuning.value = deps.newTuning()
-    tuning.addEventListener('change', () => deps.setNewTuning(tuning.value))
-    return [
-      setting('Theme', 'Exported pictures are always light.', group),
-      setting('Tuning of new songs', 'The open song does not change.', tuning),
-    ]
+    tuning.setAttribute('aria-label', 'Tuning of new songs')
+    const draw = () => { const t = tuningByName(localStorage, tuning.value); if (t) { drawStrings(neck, t); notes.textContent = spellTuning(t) } }
+    tuning.addEventListener('change', () => { deps.setNewTuning(tuning.value); draw() })
+    draw()
+    return [el('div', { class: 'set-card set-tuning' }, el('div', {}, tuning, notes), neck)]
   }
 
   function updates(): HTMLElement[] {
-    const u = deps.updates!, status = el('div', { class: 'set-status' }), what = el('p', { class: 'set-big' }), more = el('p'), act = el('div', { class: 'set-act' })
+    const u = deps.updates!, status = el('div', { class: 'set-card set-status' }), sign = el('span', { class: 'set-sign' }), what = el('p', { class: 'set-big' }), more = el('p'), act = el('div', { class: 'set-act' })
     status.setAttribute('role', 'status')
-    status.append(el('div', {}, what, more), act)
+    sign.innerHTML = ICONS.update
+    status.append(sign, el('div', { class: 'set-what' }, what, more), act)
     const draw = () => {
       const s = u.state(), at = u.lookedAt(), look = (label: string) => button(label, () => { void u.look() })
       const say = (big: string, small: string, ...b: HTMLElement[]) => { what.textContent = big; more.textContent = small; act.replaceChildren(...b) }
       const looked = at ? `Last looked: ${when(at)}` : 'Not looked yet'
       status.classList.toggle('news', s.is === 'found' || s.is === 'installing')
+      status.dataset.is = s.is
+      status.style.setProperty('--part', String(s.is === 'installing' ? s.part ?? 0 : 0))
       if (s.is === 'found') {
         if (s.canInstall) say(`${s.version} is out`, `You have ${deps.version}. The app closes, installs it and opens again with your song.`, button('Update now', () => { void u.install() }, 'btn'))
         else say(`${s.version} is out`, `You have ${deps.version}. Get the new one from ${DOWNLOAD_PAGE}`)
@@ -137,14 +138,13 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
     }
     draw()
     cleanups.push(u.subscribe(draw))
-    // whoever opens this page wants to know
+    // whoever opens Settings may want to know
     if (u.state().is === 'unknown') void u.look()
     return [status, setting('Look for new versions', 'When the app starts, and every few hours. It asks GitHub which version is the newest; nothing is downloaded before you say so.', toggle(u.isOn(), on => u.turn(on)))]
   }
 
   function history(): HTMLElement[] {
     const list = el('ul', { class: 'set-versions' }), side = el('div', { class: 'set-version' }), wrap = el('div', { class: 'set-history' }, list, side)
-    const intro = el('p', { class: 'set-intro', text: `Earlier versions of ${deps.songName()}, kept on this computer while you edit and save. Older ones get fewer.` })
     let live = true
     cleanups.push(() => { live = false })
     const note = (text: string) => { wrap.replaceChildren(el('p', { class: 'set-empty', text })) }
@@ -171,22 +171,22 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
       const top = list.querySelector('button')!
       void show(all[0]!, top)
     }, () => { if (live) note('The earlier versions cannot be read right now.') })
-    return [intro, wrap]
+    return [wrap]
   }
 
   function ai(): HTMLElement[] {
     const line = el('p', { text: 'Looking…' }), a = deps.ai!
     void a.status().then(s => { line.textContent = s.problem ? `${s.label}. ${s.problem}` : s.label }, () => { line.textContent = 'Not known right now.' })
-    const row = el('div', { class: 'set-row' }, el('div', { class: 'set-what' }, el('div', { class: 'set-name', text: 'Connected with' }), line), button('Change…', () => { close(); a.openSettings() }))
-    return [el('p', { class: 'set-intro', text: 'Only Tab from image or video uses AI. Everything else works without it.' }), row]
+    const sign = el('span', { class: 'set-sign' })
+    sign.innerHTML = ICONS.ai
+    return [el('div', { class: 'set-card' }, sign, el('div', { class: 'set-what' }, el('p', { class: 'set-big', text: 'Connected with' }), line), button('Change…', () => { close(); a.openSettings() }))]
   }
 
   function about(): HTMLElement[] {
-    const row = (name: string, value: string) => el('div', { class: 'set-row' }, el('div', { class: 'set-name', text: name }), el('span', { class: 'set-value', text: value }))
-    return [
-      el('p', { class: 'set-intro', text: 'A guitar tab editor with standard notation. Free and open source.' }),
-      row('Version', deps.version), row('Source and questions', 'github.com/0gulcandogann/tab-editor'), row('License', 'MIT'),
-    ]
+    const img = el('img'), what = el('div', { class: 'set-what' }, el('p', { class: 'set-big', text: `tab.editor ${deps.version}` }), el('p', { text: 'A guitar tab editor with standard notation. Free and open source, under the MIT license.' }), el('p', { class: 'set-value', text: 'github.com/0gulcandogann/tab-editor' }))
+    img.src = mark
+    img.alt = ''
+    return [el('div', { class: 'set-card set-about' }, img, what)]
   }
 
   // ---- window ----
@@ -196,16 +196,28 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
   dlg.addEventListener('keydown', e => {
     e.stopPropagation()
     if (e.key === 'Escape') { e.preventDefault(); close(); return }
-    const at = [...nav.children].indexOf(document.activeElement as Element), step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
-    if (at >= 0 && step) { e.preventDefault(); const b = nav.children[(at + step + nav.children.length) % nav.children.length] as HTMLButtonElement; b.focus(); b.click(); return }
     if (e.key !== 'Tab') return
     // the keyboard stays inside
-    const all = [...dlg.querySelectorAll<HTMLElement>('button, input, select')].filter(b => !(b as HTMLButtonElement).disabled), to = e.shiftKey ? all[0] : all[all.length - 1]
-    if (document.activeElement === to) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus() }
+    const all = [...dlg.querySelectorAll<HTMLElement>('button, input, select')].filter(b => !(b as HTMLButtonElement).disabled && !(b instanceof HTMLInputElement && b.type === 'radio' && !b.checked)), to = e.shiftKey ? all[0] : all[all.length - 1]
+    if (document.activeElement === to || document.activeElement === dlg) { e.preventDefault(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus() }
   })
+  for (const [id, title, hint, build] of PARTS) if (build) {
+    const part = el('section', { class: 'set-part' }, el('div', { class: 'set-title' }, el('h3', { text: title }), ...(hint ? [el('p', { text: hint })] : [])), el('div', { class: 'set-body' }, ...build()))
+    part.dataset.page = id
+    part.style.setProperty('--n', String(page.children.length))
+    page.append(part)
+  }
   root.append(dlg)
-  go(first)
-  ;(nav.querySelector('[aria-current="true"]') as HTMLButtonElement | null)?.focus()
+  dlg.focus()
+  const part = page.querySelector<HTMLElement>(`[data-page="${first}"]`)
+  if (part && first !== 'general') { page.scrollTop = part.offsetTop - page.offsetTop - 8; part.classList.add('asked') }
+}
+
+/** Changes how everything looks with a soft fade, where the browser can do it. */
+function softly(change: () => void): void {
+  const d = document as Document & { startViewTransition?: (fn: () => void) => unknown }
+  if (!d.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) { change(); return }
+  d.startViewTransition(change)
 }
 
 /** The first bars of a song, enough for a picture. */
