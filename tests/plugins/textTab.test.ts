@@ -6,6 +6,7 @@ import { createPluginHost } from '../../src/plugins/host'
 import { createStore } from '../../src/core/store'
 import { applyEdit } from '../../src/core/edits'
 import { createScore } from '../../src/core/model'
+import { readTextTab } from '../../src/import/textTab'
 
 let n = 0
 const beat = (notes: Note[], extra: Partial<Beat> = {}): Beat =>
@@ -157,4 +158,22 @@ test('the rows of a long section are set apart by an empty line', () => {
   const body = toTextTab(s, { width: 24 }).split('[')[1]!.split('\n').slice(1), rows = body.join('\n').trimEnd().split('\n\n')
   expect(rows.length).toBeGreaterThan(1)
   for (const r of rows) expect(tabLines(r)).toHaveLength(6)
+})
+
+test('grace notes, taps, trills, pinch harmonics, tremolo picking and the bar are written, explained, and read back the same', () => {
+  const s = song([[
+    beat([{ string: 1, fret: 7, grace: { fret: 5 } }]), beat([{ string: 1, fret: 9, grace: { fret: 12, slide: true } }]), beat([{ string: 1, fret: 12, tap: true }]), beat([{ string: 1, fret: 7, trill: { fret: 9 } }]),
+    beat([{ string: 3, fret: 5, pinch: true }]), beat([{ string: 3, fret: 7 }], { tremolo: 32 }), beat([{ string: 3, fret: 7 }], { whammy: { semitones: -3, back: true } }), beat([{ string: 3, fret: 7, vibrato: true }], { whammy: { semitones: -4 } }),
+  ]]), text = toTextTab(s)
+  expect(text).toContain('g5h7-g12/9-t12-7tr9')
+  expect(text).toContain('5ph-7tp32-7w(-1½)r')
+  expect(text).toContain('Marks: g5h7 grace note, t12 tap')
+  const back = readTextTab(text)!.tracks[0]!.bars[0]!.beats
+  expect(back.map(b => b.notes)).toEqual(s.measures[0]!.voices[0]!.beats.map(b => b.notes))
+  expect(back.map(b => [b.tremolo, b.whammy])).toEqual(s.measures[0]!.voices[0]!.beats.map(b => [b.tremolo, b.whammy]))
+  // a song without them has no such line
+  expect(toTextTab(song([[beat([{ string: 0, fret: 1 }])]]))).not.toContain('Marks')
+})
+test('a bass keeps its octave when its text tab is read again', () => {
+  for (const tuning of [[43, 38, 33, 28], [43, 38, 33, 26], [43, 38, 33, 28, 23]]) expect(readTextTab(toTextTab(song([[beat([{ string: 1, fret: 5 }]), beat([{ string: 2, fret: 3 }])]], { tuning })))!.tracks[0]!.tuning).toEqual(tuning)
 })

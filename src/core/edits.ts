@@ -1,7 +1,7 @@
-import { emptyMeasure, restBeat, type Beat, type Duration, type Measure, type Note, type Placement, type Score, type Section, type TimeSig } from './model'
+import { emptyMeasure, restBeat, type Beat, type Duration, type Measure, type Note, type Placement, type Score, type Section, type TimeSig, type Tremolo, type Whammy } from './model'
 import { effectiveTimeSig, readingOrder } from './order'
 
-export type NoteFlag = 'hammerPull' | 'vibrato' | 'dead' | 'tieFromPrev' | 'letRing' | 'ghost' | 'harmonic'
+export type NoteFlag = 'hammerPull' | 'vibrato' | 'dead' | 'tieFromPrev' | 'letRing' | 'ghost' | 'harmonic' | 'pinch' | 'tap'
 export type Bend = NonNullable<Note['bend']>
 
 export type Edit =
@@ -16,6 +16,11 @@ export type Edit =
   | { type: 'setBend'; measureId: string; beat: number; string: number; bend: Bend | null }
   | { type: 'setSlides'; measureId: string; beat: number; string: number; slideIn: boolean; slide: 'out' | 'to-next' | null }
   | { type: 'togglePalmMute'; measureId: string; beat: number }
+  | { type: 'setGrace'; measureId: string; beat: number; string: number; grace: NonNullable<Note['grace']> | null }
+  /** null = no trill; `fret` is the other fret */
+  | { type: 'setTrill'; measureId: string; beat: number; string: number; fret: number | null }
+  | { type: 'setTremolo'; measureId: string; beat: number; tremolo: Tremolo | null }
+  | { type: 'setWhammy'; measureId: string; beat: number; whammy: Whammy | null }
   /** the bar now has these beats; none leaves a rest */
   | { type: 'setBeats'; measureId: string; beats: Beat[] }
   | { type: 'addMeasure'; sectionId: string; at: number; /** id for the new measure (random if omitted) */ measureId?: string }
@@ -47,6 +52,28 @@ export function bendLabel(semitones: number): string {
   let best = BEND_LABELS[0]!
   for (const l of BEND_LABELS) if (Math.abs(l[0] - semitones) < Math.abs(best[0] - semitones)) best = l
   return best[1]
+}
+
+/** The M key's tremolo picking, in cycle order. */
+export const TREMOLO_STEPS: readonly Tremolo[] = [16, 32, 8]
+/** The W key's whammy bar moves, in cycle order: dips of ½ and 1, dives of 1 and 2 whole tones. */
+export const WHAMMY_STEPS: readonly Whammy[] = [{ semitones: -1, back: true }, { semitones: -2, back: true }, { semitones: -2 }, { semitones: -4 }]
+/** Furthest the bar goes, in semitones. */
+export const MAX_WHAMMY = 24
+/** In whole tones, as it is written: -½, -1, -1½, +1. */
+export function whammyLabel(semitones: number): string {
+  const tones = Math.abs(semitones) / 2, whole = Math.floor(tones), part = { 0: '', 0.25: '¼', 0.5: '½', 0.75: '¾' }[tones - whole] ?? ''
+  return `${semitones < 0 ? '-' : '+'}${whole || !part ? whole : ''}${part}`
+}
+export const okWhammy = (w: Whammy) => Number.isFinite(w.semitones) && w.semitones !== 0 && Math.abs(w.semitones) <= MAX_WHAMMY && Number.isInteger(w.semitones * 2)
+export const okFret = (fret: number) => Number.isInteger(fret) && fret >= 0 && fret <= MAX_FRET
+
+/** A note is one kind of harmonic at most. */
+export function setFlag(n: Note, flag: NoteFlag, on: boolean): void {
+  if (!on) { delete n[flag]; return }
+  n[flag] = true
+  if (flag === 'harmonic') delete n.pinch
+  if (flag === 'pinch') delete n.harmonic
 }
 
 function measureOf(score: Score, id: string): Measure {
@@ -132,7 +159,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
     case 'clearNote': {
       const b = beatOf(s, edit.measureId, edit.beat)
       b.notes = b.notes.filter(n => n.string !== edit.string)
-      if (b.notes.length === 0) b.rest = true
+      if (b.notes.length === 0) { b.rest = true; delete b.tremolo; delete b.whammy }
       break
     }
     case 'insertBeat': {
@@ -154,8 +181,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
     case 'toggleNoteFlag': {
       const n = noteOf(s, edit.measureId, edit.beat, edit.string)
       if (!n) break
-      if (n[edit.flag]) delete n[edit.flag]
-      else n[edit.flag] = true
+      setFlag(n, edit.flag, !n[edit.flag])
       break
     }
     case 'toggleSlide': {
@@ -196,9 +222,39 @@ export function applyEdit(score: Score, edit: Edit): Score {
       else b.palmMute = true
       break
     }
+    case 'setGrace': {
+      const n = noteOf(s, edit.measureId, edit.beat, edit.string)
+      if (!n) break
+      if (!edit.grace) { delete n.grace; break }
+      if (!okFret(edit.grace.fret)) throw new RangeError(`fret ${edit.grace.fret} out of range`)
+      n.grace = { fret: edit.grace.fret, ...(edit.grace.slide ? { slide: true } : {}) }
+      break
+    }
+    case 'setTrill': {
+      const n = noteOf(s, edit.measureId, edit.beat, edit.string)
+      if (!n) break
+      if (edit.fret === null) { delete n.trill; break }
+      if (!okFret(edit.fret)) throw new RangeError(`fret ${edit.fret} out of range`)
+      n.trill = { fret: edit.fret }
+      break
+    }
+    case 'setTremolo': {
+      const b = beatOf(s, edit.measureId, edit.beat)
+      if (edit.tremolo === null || b.rest) { delete b.tremolo; break }
+      if (![8, 16, 32].includes(edit.tremolo)) throw new RangeError(`tremolo ${edit.tremolo} invalid`)
+      b.tremolo = edit.tremolo
+      break
+    }
+    case 'setWhammy': {
+      const b = beatOf(s, edit.measureId, edit.beat)
+      if (!edit.whammy || b.rest) { delete b.whammy; break }
+      if (!okWhammy(edit.whammy)) throw new RangeError(`whammy bar of ${edit.whammy.semitones} semitones`)
+      b.whammy = { semitones: edit.whammy.semitones, ...(edit.whammy.back ? { back: true } : {}) }
+      break
+    }
     case 'setBeats': {
       for (const n of edit.beats.flatMap(b => b.notes)) {
-        if (!Number.isInteger(n.fret) || n.fret < 0 || n.fret > MAX_FRET) throw new RangeError(`fret ${n.fret} out of range`)
+        for (const f of [n.fret, n.grace?.fret, n.trill?.fret]) if (f !== undefined && !okFret(f)) throw new RangeError(`fret ${f} out of range`)
         if (!Number.isInteger(n.string) || n.string < 0 || n.string >= s.tuning.length) throw new RangeError(`string ${n.string} out of range`)
       }
       beatsOf(s, edit.measureId)
@@ -218,7 +274,7 @@ export function applyEdit(score: Score, edit: Edit): Score {
       break
     }
     case 'setTuning':
-      if (edit.tuning.length === 0) throw new RangeError('empty tuning')
+      if (edit.tuning.length === 0 || edit.tuning.length > 10 || edit.tuning.some(t => !Number.isInteger(t) || t < 0 || t > 127)) throw new RangeError('this is not a tuning')
       if (s.measures.some(m => m.voices.some(v => v.beats.some(b => b.notes.some(n => n.string >= edit.tuning.length)))))
         throw new RangeError('the song has notes on strings this tuning does not have')
       s.tuning = [...edit.tuning]

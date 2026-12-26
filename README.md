@@ -35,8 +35,9 @@ It runs on Windows, macOS and Linux, and in the browser.
 ## Features
 
 - **Notation and tab together.** Note heads, stems, beams, rests, ties, triplets and accidentals are drawn from what you type, in any time signature (4/4, 6/8, 7/8, 9/8…) and key.
-- **Techniques**, drawn the way guitar tab usually shows them: bends with their amount (¼, ½, full, 1½, 2), bend and release, pre-bends, hammer-ons and pull-offs, slides, vibrato, palm mute and let ring, dead and ghost notes, natural harmonics and ties.
-- **Tunings.** Standard E, Drop D, D Standard, Drop C and C Standard. The tab keeps your fret numbers when you change tuning; the notation is redrawn.
+- **Techniques**, drawn the way guitar tab usually shows them: bends with their amount (¼, ½, full, 1½, 2), bend and release, pre-bends, hammer-ons and pull-offs, slides, vibrato, palm mute and let ring, dead and ghost notes, ties, grace notes, tapping, trills, tremolo picking, natural and pinch harmonics, and the whammy bar.
+- **Tunings** for guitars with 6, 7 and 8 strings and for basses with 4, 5 and 6, from Standard to Drop A, DADGAD and Open G. *Your own…* at the end of the list sets every string yourself; give it a name and it stays in the list. The tab keeps your fret numbers when you change tuning; the notation is redrawn, for a bass in the bass clef.
+- **Riffs.** A notebook for bars worth keeping: put a section or the selected bars in it, and add them to any other song later. See [Riffs](#riffs).
 - **Sections.** Split a song into Intro, Verse, Riff and so on. A section can be placed more than once and the copies stay linked: fix a note in one and it changes in all of them. Repeats such as ×2 are drawn with repeat signs instead of being written out.
 - **Selection.** Select beats or whole bars, then copy, cut, paste or delete them, or give them all the same technique. Bars can become a section of their own.
 - **Mouse or keyboard.** Everything works from the keyboard, and most of it with the mouse alone. See [Mouse](#mouse).
@@ -86,11 +87,17 @@ Songs you saved yourself are never removed. If you entered an API key, press *Re
 
 Press `Ctrl` + `I`, choose *Import…* from the file menu, or drop a file on the window. You see the first bars before anything changes, then open it as a new song or add it to the one you are writing.
 
-- **Guitar Pro:** `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3`. A song here is one instrument, so you pick a track. Tuning, capo, rhythm, techniques, markers, repeats and endings are kept. Grace notes, a second voice, trills, tremolo picking and the whammy bar have no place here yet; the window says when something was left out.
+- **Guitar Pro:** `.gp`, `.gpx`, `.gp5`, `.gp4` and `.gp3`. A song here is one instrument, so you pick a track. Tuning, capo, rhythm, techniques, markers, repeats and endings are kept. A second voice and slapping have no place here yet; the window says when something was left out.
 - **Text tab:** paste it, or open a `.txt` file. Hammer-ons, bends, slides, palm mutes, headings such as `[Chorus]` and `x2` are understood. Text tab does not say how long notes last, so the rhythm is guessed from the spacing: check it.
 - **Links** (desktop app): a page that shows tab as plain text, or a direct link to a file. Some sites, Ultimate Guitar and Songsterr among them, do not let apps read their tabs, so their links are not opened.
 
 This needs no AI and no account.
+
+## Riffs
+
+Open the **Riffs** panel on the right. **Keep this section** puts the section you are in into your notebook, or the bars you have selected; give it a name right there. In any song, **Add** puts the riff in as a new section after the one you are in.
+
+A riff keeps its tuning. In a new, empty song it brings the tuning and key along; in a song that is tuned differently the frets stay the same, and the app tells you so. Riffs are kept on your computer only, in the app's own data: uninstalling with *Delete the application data* removes them too. To keep one as a file, add it to a new song and save that.
 
 ## Tab from a video
 
@@ -177,10 +184,16 @@ The cursor sits on one string of one beat. Everything can be done from the keybo
 | `B` | Bend: full, ½, ¼, 1½, 2, off |
 | `Shift` + `B` | Bend and release, pre-bend, plain bend |
 | `V` | Vibrato |
+| `Shift` + `V` | Trill; type the other fret right after it |
+| `A` | Grace note; type its fret right after it. Again: with a slide, off |
+| `Shift` + `H` | Tapping |
 | `X` | Dead note |
 | `G` | Ghost note |
 | `I` | Let ring |
 | `N` | Natural harmonic |
+| `Shift` + `N` | Pinch harmonic |
+| `M` | Tremolo picking: sixteenths, 32nds, eighths, off |
+| `W` | Whammy bar: dip of ½, dip of 1, dive of 1, dive of 2, off |
 | `L` | Tie to the previous note |
 | `Ctrl` + `Enter` | Add a bar after this one |
 | `Ctrl` + `Backspace` | Delete the bar |
@@ -251,7 +264,7 @@ The editor is written from scratch in TypeScript, with no notation or rendering 
 | `src/notation` | Pitch spelling, accidentals, beaming and stems |
 | `src/render` | Bar layout and SVG drawing of tab and notation, export |
 | `src/ui` | The app shell, sidebar, menus, command palette, window frame |
-| `src/plugins` | The plugin API and the built-in plugins: plain-text tab, tab from image or video |
+| `src/plugins` | The plugin API and the built-in plugins: riffs, plain-text tab, tab from image or video |
 | `src/import` | Readers for text tab and Guitar Pro files |
 | `src/io` | Files, autosave, updates and the desktop file dialogs |
 | `src-tauri` | The desktop shell (Rust) |

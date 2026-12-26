@@ -98,10 +98,14 @@ svg.tab { display: block; font-family: var(--mono); }
 .t-bg { fill: var(--paper); }
 .t-cur { fill: var(--accent); }
 .t-curtxt { fill: var(--paper); font-size: 13px; }
-.t-bend, .t-bend-release, .t-release, .t-prebend, .t-slur, .t-slide, .t-slidein, .t-slideout { fill: none; stroke: var(--ink); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.t-bend, .t-bend-release, .t-release, .t-prebend, .t-slur, .t-slide, .t-slidein, .t-slideout, .t-bar-move { fill: none; stroke: var(--ink); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
 .t-vib { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 .t-head { fill: var(--ink); }
-.t-blbl, .t-hp, .t-nh, .t-extlbl { fill: var(--ink); font: 600 11px var(--sans); }
+.t-blbl, .t-hp, .t-nh, .t-extlbl, .t-barlbl { fill: var(--ink); font: 600 11px var(--sans); }
+.t-tr, .n-tr { fill: var(--ink); font: italic 700 13px Georgia, 'Times New Roman', serif; }
+.t-small { fill: var(--ink); font-size: 10px; }
+.t-trem, .n-trem { stroke: var(--ink); stroke-width: 1.8; }
+.n-gacc { fill: var(--ink); font-family: "Segoe UI Symbol", "Noto Music", "Apple Symbols", serif; font-size: 11px; }
 .t-bfrac { font-size: 13px; }
 .t-ext { stroke: var(--ink-60); stroke-width: 1; stroke-dasharray: 3 3; }
 .t-tick { stroke: var(--ink-60); stroke-width: 1; }
@@ -357,3 +361,23 @@ button.chip:hover:not(:disabled), label.chip:hover { border-color: var(--ink-25)
 }
 @keyframes veil { from { opacity: 0; } }
 @keyframes rise { from { transform: translateY(8px); } }
+
+/* ---- your own tuning, riffs ---- */
+.chip select[data-action="tuning"] { field-sizing: content; max-width: 170px; text-overflow: ellipsis; }
+.chip[hidden] { display: none; } .tuning-dialog .btn { white-space: nowrap; }
+.tuning-dialog .ai-box { width: min(480px, 92vw); max-height: 92vh; overflow: auto; }
+.tune-label { width: 64px; flex: none; color: var(--ink-60); }
+.tune-strings { margin: 12px 0; border: solid var(--ink-10); border-width: 1px 0; padding: 6px 0; }
+.tune-string { display: grid; grid-template-columns: 1fr 32px 84px 32px; gap: 6px; align-items: center; padding: 3px 0; }
+.tune-string .chip { justify-content: center; padding: 3px 0; }
+.tune-string select { border: 1px solid var(--ink-15); border-radius: 6px; padding: 4px 8px; background: var(--panel); color: var(--ink); font: 13px var(--mono); text-align: center; text-align-last: center; }
+.riff-keep { width: 100%; justify-content: center; }
+.riff-search { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--ink-15); border-radius: 6px; background: transparent; color: var(--ink); font: 12px var(--sans); }
+.plug .riff-note { margin: 8px 0 0; color: var(--ink-60); } .riff-note:empty { display: none; }
+.riff-list { list-style: none; margin: 0; padding: 0; }
+.riff { padding: 12px 0; border-bottom: 1px solid var(--ink-10); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; } .riff:last-child { border-bottom: 0; padding-bottom: 2px; }
+.riff-name { font: 500 13px var(--sans); color: var(--ink); overflow-wrap: anywhere; } input.riff-name { border: 1px solid var(--accent); border-radius: 5px; padding: 3px 6px; background: transparent; outline: none; }
+.riff img { width: 100%; box-sizing: border-box; border-radius: 6px; border: 1px solid var(--ink-10); background: #ecede7; display: block; }
+.riff small { color: var(--ink-60); }
+.riff-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; } .riff-ops .chip { font: 12px var(--mono); }
+.riff-op { border: 0; background: none; padding: 2px 0; font: 12px var(--mono); color: var(--ink-60); cursor: pointer; } .riff-op:hover { color: var(--ink); }

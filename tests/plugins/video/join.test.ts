@@ -91,7 +91,7 @@ test('no readable frame throws AnswerError; a different string count is reported
   expect(() => joinFrames([{ kept: kept(0, 'start'), answer: frame([], { readable: false }) }], 6)).toThrow(AnswerError)
   expect(() => joinFrames([{ kept: kept(0, 'start'), answer: frame([], { hasTab: false }) }], 6)).toThrow(AnswerError)
   const seven = joinFrames([{ kept: kept(0, 'start'), answer: frame([bar(1)], { tuning: ['E', 'B', 'G', 'D', 'A', 'E', 'B'] }) }], 6)
-  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6.')
+  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6. Choose a tuning with 7 strings at the top first.')
 })
 
 test('the lowest confidence and the first tuning and meter shown are used', () => {
@@ -139,7 +139,7 @@ test('one slip onto a string the song lacks empties one bar; a whole tab on it i
   const on7 = (): FrameBar => { const b = bar(1); b.beats[0]!.notes[0]!.string = 7; return b }
   expect(frets(joinFrames([{ kept: kept(0, 'start'), answer: frame([bar(1), on7(), bar(3), bar(4), bar(5)]) }], 6))).toEqual([1, '-', 3, 4, 5])
   const seven = joinFrames([{ kept: kept(0, 'start'), answer: frame([on7(), bar(2)]) }], 6)
-  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6.')
+  expect(() => answerToMeasures(seven.answer, createScore())).toThrow('The image has 7 strings; the song has 6. Choose a tuning with 7 strings at the top first.')
 })
 
 test('a bar too wide for any frame is there once and is in check', () => {

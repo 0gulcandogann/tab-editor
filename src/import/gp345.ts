@@ -4,8 +4,8 @@
  * read past correctly, because nothing in the file says where the next part begins.
  */
 import { MAX_FRET } from '../core/edits'
-import type { Beat, Duration, Note, TimeSig } from '../core/model'
-import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
+import type { Beat, Duration, Note, TimeSig, Tremolo } from '../core/model'
+import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, whammyMove, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
 
 const DAMAGED = 'The file is damaged or not complete.'
 
@@ -152,19 +152,20 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
     if (f & 0x20) { const n = r.int(), of = n === 3 ? 2 : n < 8 ? 4 : 8; if (n >= 3 && n <= 13 && n !== 4 && n !== 8) duration.tuplet = { n, of } }
     if (f & 0x02) readChord()
     if (f & 0x04) r.text()
-    const all = f & 0x08 ? readBeatEffects(left) : {}
+    const { all, whammy } = f & 0x08 ? readBeatEffects(left) : { all: {}, whammy: undefined }
     if (f & 0x10) readMixTable()
     const strings = r.byte(), notes: Note[] = []
-    let palmMute = false
+    let palmMute = false, tremolo: Tremolo | undefined
     for (let s = 0; s < 7; s++) if (strings & (1 << (6 - s))) {
       const got = readNote(s, frets, left)
       palmMute ||= got.palmMute
+      tremolo ??= got.tremolo
       if (s >= track.tuning.length || track.drums) continue
       if (got.note.fret > MAX_FRET) { left.add(`notes above fret ${MAX_FRET}`); continue }
       notes.push({ ...got.note, ...all })
     }
     if (major === 5 && r.short() & 0x0800) r.byte()
-    return { duration, rest: !notes.length, notes, ...(palmMute && notes.length ? { palmMute: true } : {}), empty: status === 0 && !notes.length }
+    return { duration, rest: !notes.length, notes, ...(palmMute && notes.length ? { palmMute: true } : {}), ...(tremolo && notes.length ? { tremolo } : {}), ...(whammy && notes.length ? { whammy } : {}), empty: status === 0 && !notes.length }
   }
 
   function readChord() {
@@ -172,26 +173,35 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
   }
 
   /** What a beat effect does to all its notes. */
-  function readBeatEffects(left: Set<string>): Partial<Note> {
+  function readBeatEffects(left: Set<string>): { all: Partial<Note>; whammy: Beat['whammy'] } {
     const f = r.byte(), f2 = major >= 4 ? r.byte() : 0, all: Partial<Note> = {}
+    let whammy: Beat['whammy']
     if (f & (major === 3 ? 0x03 : 0x02)) all.vibrato = true
     if (f & 0x20) {
       const slap = r.byte()
-      if (slap) left.add('tapping signs')
-      if (major === 3) { r.int(); if (!slap) left.add('whammy bar') }
+      if (slap === 1) all.tap = true
+      else if (slap) left.add('slapping and popping')
+      // version 3 has the depth of a dip here
+      if (major === 3) { const dip = r.int(); if (!slap) whammy = whammyMove([0, -Math.abs(dip) / 50, 0]) }
     }
-    if (f2 & 0x04) { bend(); left.add('whammy bar') }
+    if (f2 & 0x04) whammy = whammyMove(curve())
     if (f & 0x40) r.skip(2) // stroke
     if (f2 & 0x02) r.byte() // pick stroke
     if (major === 3 && f & 0x0c) all.harmonic = true
-    return all
+    return { all, whammy }
   }
 
-  function bend(): Note['bend'] {
+  /** The points of a bend or of the whammy bar, in semitones. */
+  function curve(): number[] {
     r.signed()
     r.int()
     const points: number[] = []
     for (let n = r.int(); n > 0; n--) { r.int(); points.push(r.int() / 50); r.byte() }
+    return points
+  }
+
+  function bend(): Note['bend'] {
+    const points = curve()
     const most = Math.max(0, ...points), first = points[0] ?? 0, last = points[points.length - 1] ?? 0
     if (most <= 0) return undefined
     return { semitones: Math.min(4, Math.max(0.5, Math.round(most * 2) / 2)), ...(last < most ? { release: true } : {}), ...(first > 0 ? { pre: true } : {}) }
@@ -209,9 +219,9 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
     if (major === 5) { r.signed(); if (!first5) { r.text(); r.text() } }
   }
 
-  function readNote(string: number, frets: Map<number, number>, left: Set<string>): { note: Note; palmMute: boolean } {
+  function readNote(string: number, frets: Map<number, number>, left: Set<string>): { note: Note; palmMute: boolean; tremolo?: Tremolo } {
     const f = r.byte(), note: Note = { string, fret: 0 }
-    let palmMute = false
+    let palmMute = false, tremolo: Tremolo | undefined
     if (f & 0x04) note.ghost = true
     const type = f & 0x20 ? r.byte() : 1
     if (f & 0x01 && major < 5) r.skip(2)
@@ -229,13 +239,21 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
 
     const e = r.byte(), e2 = major >= 4 ? r.byte() : 0
     if (e & 0x01) { const b = bend(); if (b) note.bend = b }
-    if (e & 0x10) { r.skip(major === 5 ? 5 : 4); left.add('grace notes') }
+    if (e & 0x10) { // fret, loudness, how it goes on (1 = slide), length, and from version 5 on marks
+      const fret = r.signed()
+      r.byte()
+      const on = r.byte()
+      r.byte()
+      const dead = major === 5 && !!(r.byte() & 1)
+      if (!dead && fret >= 0 && fret <= MAX_FRET) note.grace = { fret, ...(on === 1 ? { slide: true } : {}) }
+      else left.add('dead grace notes')
+    }
     if (e & 0x02) note.hammerPull = true
     if (e & 0x08) note.letRing = true
     if (major === 3) { if (e & 0x04) note.slide = 'to-next'; return { note, palmMute } }
     if (e2 & 0x02) palmMute = true
     if (e2 & 0x40) note.vibrato = true
-    if (e2 & 0x04) { r.byte(); left.add('tremolo picking') }
+    if (e2 & 0x04) tremolo = ({ 1: 8, 2: 16, 3: 32 } as Record<number, Tremolo>)[r.byte()] ?? 16
     if (e2 & 0x08) {
       // version 4 has one slide by number, version 5 a bit for each kind
       const v = r.signed(), bits = major === 5 ? v : ({ 1: 1, 2: 2, 3: 4, 4: 8, [-1]: 16, [-2]: 32 } as Record<number, number>)[v] ?? 0
@@ -246,9 +264,10 @@ export function readGp345(bytes: Uint8Array): ImportedSong | null {
     if (e2 & 0x10) {
       const kind = r.signed()
       if (major === 5) r.skip(kind === 2 ? 3 : kind === 3 ? 1 : 0)
-      note.harmonic = true
+      if (kind === 4 || kind === 5) note.pinch = true
+      else note.harmonic = true
     }
-    if (e2 & 0x20) { r.skip(2); left.add('trills') }
-    return { note, palmMute }
+    if (e2 & 0x20) { const fret = r.signed(); r.byte(); if (fret >= 0 && fret <= MAX_FRET) note.trill = { fret }; else left.add('trills') }
+    return { note, palmMute, ...(tremolo ? { tremolo } : {}) }
   }
 }

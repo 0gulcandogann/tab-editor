@@ -5,11 +5,13 @@ import { closePopup, openFrets, openMenu, type MenuItem } from './scoreMenu'
 import { createStore, type Store } from '../core/store'
 import { createScore, newId, type Beat, type Duration, type DurationValue, type Measure, type Note, type Score } from '../core/model'
 import { FormatError, parseScore, serializeScore } from '../core/format'
-import { bendLabel, MAX_FRET, type Edit } from '../core/edits'
+import { bendLabel, MAX_FRET, whammyLabel, type Edit } from '../core/edits'
 import { AUTOSAVE_MS, debounce, memoryAutosave, type Autosave } from '../io/autosave'
 import { browserFileIO, type FileIO, type FileRef } from '../io/files'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { TUNINGS } from '../core/tuning'
+import { forgetTuning, keepTuning, nameOfTuning, ownTunings, sameTuning, spellTuning, tuningByName, tuningOptions } from './tunings'
+import { openTuning } from './tuningDialog'
 import { mountSidebar } from './sidebar'
 import { handleKey, initialCursor, type Cursor, type KeyInput, type PendingDigit } from '../editor/keymap'
 import { layoutTab, systemHeight, type TabLayout } from '../render/tabLayout'
@@ -49,12 +51,18 @@ const TOOLS: { key: string; label: string; name: string }[][] = [
     { key: 's', label: '/ slide', name: 'Slide' },
     { key: 'b', label: 'b bend', name: 'Bend: press again for another amount' },
     { key: 'v', label: '~ vib', name: 'Vibrato' },
+    { key: 'shift+v', label: 'tr trill', name: 'Trill: type the other fret' },
+    { key: 'a', label: '♪ grace', name: 'Grace note: type its fret; again for a slide' },
+    { key: 'shift+h', label: 'T tap', name: 'Tapping' },
   ],
   [
     { key: 'x', label: 'x dead', name: 'Dead note' },
     { key: 'g', label: '( ) ghost', name: 'Ghost note' },
     { key: 'i', label: 'let ring', name: 'Let ring' },
     { key: 'n', label: '‹ › harmonic', name: 'Natural harmonic' },
+    { key: 'shift+n', label: 'P.H. pinch', name: 'Pinch harmonic' },
+    { key: 'm', label: '≡ tremolo', name: 'Tremolo picking: press again for another speed' },
+    { key: 'w', label: '∨ bar', name: 'Whammy bar: press again for another move' },
   ],
   [
     { key: 'l', label: '⌒ tie', name: 'Tie to the previous note' },
@@ -66,7 +74,11 @@ const toolsOn = (note: Note | undefined, beat: Beat | undefined, d: Duration): R
   '.': d.dots > 0, t: !!d.tuplet, p: !!beat?.palmMute, r: !!beat?.rest,
   h: !!note?.hammerPull, s: !!(note?.slide || note?.slideIn), b: !!note?.bend, v: !!note?.vibrato,
   x: !!note?.dead, g: !!note?.ghost, i: !!note?.letRing, n: !!note?.harmonic, l: !!note?.tieFromPrev,
+  'shift+v': !!note?.trill, a: !!note?.grace, 'shift+h': !!note?.tap, 'shift+n': !!note?.pinch, m: !!beat?.tremolo, w: !!beat?.whammy,
 })
+
+/** 'shift+h' → 'Shift+H' */
+const keyText = (key: string) => key.replace(/^shift\+/, 'Shift+').replace(/.$/, c => c.toUpperCase())
 
 const HINTS = '<span><kbd>0-9</kbd> fret</span><span><kbd>↑</kbd><kbd>↓</kbd> string</span><span><kbd>←</kbd><kbd>→</kbd> move</span><span><kbd>-</kbd><kbd>=</kbd> duration</span><span><kbd>P</kbd> palm mute</span><span><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo</span>'
 
@@ -126,6 +138,8 @@ export interface App {
 export const UNTITLED = 'untitled.tabe'
 const PASTE_WAIT_MS = 250
 const NEW_TUNING = 'tab-editor.new-tuning'
+/** the entry of the tuning list that opens the window */
+const OWN = '+own'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const TOAST_MS = 6000
 
@@ -170,7 +184,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
           <button data-op="settings">Settings… <kbd>Ctrl+,</kbd></button>
         </div></span>
       <span class="spacer"></span>
-      <label class="chip"><span class="word">tuning</span> <select data-action="tuning">${Object.keys(TUNINGS).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+      <label class="chip"><span class="word">tuning</span> <select data-action="tuning"></select></label>
       <label class="chip"><span class="word">key</span> <select data-action="key">${KEY_NAMES.map((n, i) => `<option value="${i - 7}">${esc(n)}</option>`).join('')}</select></label>
       <label class="chip" data-role="time-chip"><span class="word">time</span> <select data-action="time"></select></label>
       <button class="chip" data-action="palette" title="commands (Ctrl+K)">Ctrl K <span class="word">commands</span></button>
@@ -186,7 +200,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     <div class="body">
       <nav class="side"><div class="label">sections</div><div data-role="sections"></div></nav>
       <main class="main">
-        <div class="toolbar">${TOOLS.map((g, i) => `<div class="tools">${i ? '' : '<span class="tool on" data-role="duration" title="Length of the notes you write"></span>'}${g.map(t => `<button class="tool" data-key="${esc(t.key)}" title="${esc(t.name)} (${esc(t.key.toUpperCase())})">${esc(t.label)}</button>`).join('')}</div>`).join('')}</div>
+        <div class="toolbar">${TOOLS.map((g, i) => `<div class="tools">${i ? '' : '<span class="tool on" data-role="duration" title="Length of the notes you write"></span>'}${g.map(t => `<button class="tool" data-key="${esc(t.key)}" title="${esc(t.name)} (${esc(keyText(t.key))})">${esc(t.label)}</button>`).join('')}</div>`).join('')}</div>
         <div class="scroll"><div class="editor" data-role="editor"></div></div>
       </main>
       <aside class="plugins">
@@ -264,6 +278,17 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     else if (toTop || top < 0) main.scrollTop += top
     else if (under > 0) main.scrollTop += Math.min(under, top) // a line taller than the page shows from its top
   }
+  let listed = ''
+  /** The tuning list, with the song's tuning chosen; one without a name is shown by its notes. */
+  function showTuning(tuning: number[]) {
+    const name = nameOfTuning(localStorage, tuning), key = `${name ?? tuning.join()} ${ownTunings(localStorage).map(o => o.name).join()}`
+    if (key !== listed) {
+      listed = key
+      const option = (value: string, text: string) => { const o = document.createElement('option'); o.value = value; o.textContent = text; return o }
+      tuningSel.replaceChildren(...(name ? [] : [option('', spellTuning(tuning))]), ...tuningOptions(localStorage), option(OWN, 'Your own…'))
+    }
+    tuningSel.value = name ?? ''
+  }
   function render() {
     const score = store.get()
     const refs = readingOrder(score)
@@ -291,13 +316,14 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     const curNote = curBeat?.notes.find(n => n.string === cursor.string), has = toolsOn(curNote, curBeat, d)
     for (const b of root.querySelectorAll<HTMLElement>('.toolbar [data-key]')) if (b.dataset.key! in has) b.setAttribute('aria-pressed', String(has[b.dataset.key!]))
     $<HTMLElement>('.toolbar [data-key="b"]').textContent = curNote?.bend ? `b ${bendLabel(curNote.bend.semitones)}` : 'b bend'
+    $<HTMLElement>('.toolbar [data-key="w"]').textContent = curBeat?.whammy ? `∨ ${whammyLabel(curBeat.whammy.semitones)}` : '∨ bar'
     $<HTMLElement>('[data-role=\"duration\"]').innerHTML = `${noteIcon(d.value)}<span>${DURATION_NAMES[d.value]}${d.dots ? '.'.repeat(d.dots) : ''}${d.tuplet ? ' ×3' : ''}</span>`
-    const tuningName = Object.keys(TUNINGS).find(n => TUNINGS[n]!.join() === score.tuning.join())
-    if (tuningName) tuningSel.value = tuningName
+    showTuning(score.tuning)
     keySel.value = String(score.keySignature)
     const sel = selectedRange(cursor), beats = beatRange(cursor) ? targets(score, cursor).length : 0
     $<HTMLElement>('.status .pos').textContent = `bar ${cursor.ref + 1} · beat ${cursor.beat + 1} · string ${cursor.string + 1}` +
-      (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : beats ? ` · ${beats} beat${beats > 1 ? 's' : ''} selected` : '')
+      (sel ? ` · ${sel.to - sel.from + 1} bar${sel.to > sel.from ? 's' : ''} selected` : beats ? ` · ${beats} beat${beats > 1 ? 's' : ''} selected` : '') +
+      (pending?.into && pending.digit < 0 ? ` · type the fret of the ${pending.into === 'grace' ? 'grace note' : 'trill'}` : '')
     const shown = document.createElement('span')
     shown.textContent = fileName
     fileBtn.replaceChildren(shown, dirty ? ' •' : '')
@@ -410,7 +436,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
 
   function newSong() {
     if (!mayDiscard()) return
-    load(createScore({ tuning: TUNINGS[newTuning()]! }), UNTITLED)
+    load(createScore({ tuning: tuningByName(localStorage, newTuning())! }), UNTITLED)
   }
 
   /** Text tab, a link or a Guitar Pro file, as a new song or as parts of this one. */
@@ -445,7 +471,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   }, { signal })
 
   // ---- settings ----
-  const newTuning = () => { const n = localStorage.getItem(NEW_TUNING) ?? ''; return n in TUNINGS ? n : 'Standard E' }
+  const newTuning = () => { const n = localStorage.getItem(NEW_TUNING) ?? ''; return tuningByName(localStorage, n) ? n : 'Standard E' }
   const setTheme = (choice: ThemeChoice) => { applyTheme(document.documentElement, choice, localStorage) }
   onSystemTheme(localStorage, () => setTheme('system'), signal)
   let updates: UpdateBar | undefined
@@ -650,8 +676,10 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
       { label: `Delete ${what}`, keys: 'Backspace', run: () => press('Backspace') },
       'line',
       ...(bars
-        ? [{ label: 'Make a section of them', keys: 'Ctrl+G', run: () => press('g', true) }]
+        ? [{ label: 'Make a section of them', keys: 'Ctrl+G', run: () => press('g', true) },
+          ...(host.commands().some(c => c.id === 'riffs.keep') ? [{ label: `Keep ${what} as a riff`, run: () => { void host.runCommand('riffs.keep') } }] : [])]
         : [
+            ...(host.commands().some(c => c.id === 'riffs.keep') ? [{ label: 'Keep this section as a riff', run: () => { void host.runCommand('riffs.keep') } }] : []),
             { label: 'Select this bar', run: () => { cursor = { ...collapse(cursor), beat: 0, anchor: cursor.ref }; render() } },
             { label: 'Add a bar after this one', keys: 'Ctrl+Enter', run: () => press('Enter', true) },
             { label: 'Delete this bar', keys: 'Ctrl+Backspace', off: score.sections.find(s => s.id === readingOrder(score)[cursor.ref]?.sectionId)?.measureIds.length === 1, run: () => press('Backspace', true) },
@@ -684,7 +712,8 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     if (!btn) return
     if (btn.dataset.panelToggle) { togglePanel(btn.dataset.panelToggle as Side); return }
     if (btn.dataset.action === 'settings') { showSettings(updates?.state().is === 'found' ? 'updates' : undefined); return }
-    runKey({ key: btn.dataset.key!, ctrl: false, shift: false, alt: false, time: performance.now() })
+    const key = btn.dataset.key!, shift = key.startsWith('shift+')
+    runKey({ key: shift ? key.slice(6) : key, ctrl: false, shift, alt: false, time: performance.now() })
   }, { signal })
 
   // Keep focus off the buttons so Space/Enter never re-click them while typing tab.
@@ -725,21 +754,39 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
     input.addEventListener('blur', () => { if (input.isConnected) close() }, { signal })
   }, { signal })
 
+  /** Why the song cannot have this tuning, or null when it has it now. */
+  function setTuning(tuning: number[]): string | null {
+    const used = 1 + Math.max(-1, ...store.get().measures.flatMap(m => m.voices.flatMap(v => v.beats.flatMap(b => b.notes.map(n => n.string)))))
+    if (used > tuning.length) return `There are notes on string ${used}, and this tuning has ${tuning.length} strings. Move or clear those notes first.`
+    if (!sameTuning(tuning, store.get().tuning)) store.apply([{ type: 'setTuning', tuning }])
+    return null
+  }
+  function ownTuning() {
+    pending = null
+    const tuning = store.get().tuning, name = nameOfTuning(localStorage, tuning), mine = name !== undefined && !(name in TUNINGS)
+    openTuning(root.querySelector<HTMLElement>('.app')!, {
+      tuning, ...(mine ? { name, forget: () => { forgetTuning(localStorage, name); render() } } : {}),
+      use(t, n) {
+        const problem = setTuning(t)
+        if (problem) return problem
+        if (n && !keepTuning(localStorage, n, t)) toast('The tuning is used, but it could not be kept in the list.')
+        render()
+        return null
+      },
+    })
+  }
+
   keySel.addEventListener('change', () => {
     store.apply([{ type: 'setKeySignature', keySignature: Number(keySel.value) }])
     keySel.blur()
   }, { signal })
 
   tuningSel.addEventListener('change', () => {
-    const tuning = TUNINGS[tuningSel.value]
-    try {
-      if (tuning) store.apply([{ type: 'setTuning', tuning }])
-    } catch (e) {
-      if (!(e instanceof RangeError)) throw e
-      toast(`Could not change the tuning: ${e.message}.`)
-      render()
-    }
+    const pick = tuningSel.value, tuning = tuningByName(localStorage, pick)
     tuningSel.blur()
+    if (pick === OWN) { render(); ownTuning(); return }
+    const problem = tuning && setTuning(tuning)
+    if (problem) { toast(problem); render() }
   }, { signal })
 
   // every score change clears the selection: its refs are indices into the old reading order
@@ -780,6 +827,7 @@ export function mountApp(root: HTMLElement, deps: AppDeps = {}): App {
   host.addBuiltinCommand('app.new', 'New song', newSong)
   host.addBuiltinCommand('app.open', 'Open…', openFile, 'Ctrl+O')
   host.addBuiltinCommand('app.import', 'Import tab or a Guitar Pro file…', () => showImport(), 'Ctrl+I')
+  host.addBuiltinCommand('app.tuning', 'Your own tuning…', ownTuning)
   host.addBuiltinCommand('app.settings', 'Settings…', () => showSettings(), 'Ctrl+,')
   host.addBuiltinCommand('app.history', 'Earlier versions of this song…', () => showSettings('history'))
   host.addBuiltinCommand('app.save', 'Save', () => saveFile(false), 'Ctrl+S')

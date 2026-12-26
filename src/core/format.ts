@@ -1,5 +1,5 @@
-import { MAX_FRET } from './edits'
-import type { Beat, Duration, Measure, Note, Placement, Score, Section, TimeSig, Voice } from './model'
+import { MAX_FRET, okWhammy } from './edits'
+import type { Beat, Duration, Measure, Note, Placement, Score, Section, TimeSig, Tremolo, Voice, Whammy } from './model'
 
 /** A .tabe file that cannot be opened; the message says why, in plain words. */
 export class FormatError extends Error {
@@ -43,13 +43,17 @@ function duration(v: unknown, where: string): Duration {
 function note(v: unknown, where: string, strings: number): Note {
   const o = obj(v, `${where}: note`)
   const n: Note = { string: int(o.string, `${where}: string`, 0, strings - 1), fret: int(o.fret, `${where}: fret`, 0, MAX_FRET) }
-  for (const f of ['tieFromPrev', 'hammerPull', 'slideIn', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic'] as const) if (bool(o[f])) n[f] = true
+  for (const f of ['tieFromPrev', 'hammerPull', 'slideIn', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic', 'pinch', 'tap'] as const) if (bool(o[f])) n[f] = true
   if (o.slide !== undefined) {
     if (o.slide !== 'in' && o.slide !== 'out' && o.slide !== 'to-next') fail(`${where}: unknown slide "${String(o.slide)}"`)
     // files before slideIn existed wrote a slide into the note as slide: 'in'
     if (o.slide === 'in') n.slideIn = true
     else n.slide = o.slide as Note['slide']
   }
+  if (n.harmonic) delete n.pinch
+  const fretOf = (v: unknown, what: string) => int(obj(v, `${where}: ${what}`).fret, `${where}: ${what}`, 0, MAX_FRET)
+  if (o.grace !== undefined) n.grace = { fret: fretOf(o.grace, 'grace note'), ...(bool((o.grace as Obj).slide) ? { slide: true } : {}) }
+  if (o.trill !== undefined) n.trill = { fret: fretOf(o.trill, 'trill') }
   if (o.bend !== undefined) {
     const b = obj(o.bend, `${where}: bend`)
     const semis = typeof b.semitones === 'number' && b.semitones > 0 && b.semitones <= 4 ? b.semitones : fail(`${where}: bend must be 0–4 semitones`)
@@ -69,6 +73,12 @@ function beat(v: unknown, where: string, strings: number): Beat {
   if (new Set(b.notes.map(n => n.string)).size !== b.notes.length) fail(`${where}: two notes on one string`)
   if (b.notes.length > 0) b.rest = false
   if (bool(o.palmMute)) b.palmMute = true
+  if (o.tremolo !== undefined) b.tremolo = [8, 16, 32].includes(o.tremolo as number) ? (o.tremolo as Tremolo) : fail(`${where}: unknown tremolo picking`)
+  if (o.whammy !== undefined) {
+    const w = obj(o.whammy, `${where}: whammy bar`), move: Whammy = { semitones: w.semitones as number, ...(bool(w.back) ? { back: true } : {}) }
+    if (typeof w.semitones !== 'number' || !okWhammy(move)) fail(`${where}: the whammy bar cannot move like that`)
+    b.whammy = move
+  }
   return b
 }
 

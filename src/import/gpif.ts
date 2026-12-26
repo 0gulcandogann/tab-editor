@@ -1,7 +1,7 @@
 /** Reads the XML inside .gp (Guitar Pro 7 and 8) and .gpx (Guitar Pro 6) files. */
 import { MAX_FRET } from '../core/edits'
-import type { Beat, Duration, Note, TimeSig } from '../core/model'
-import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
+import type { Beat, Duration, Note, TimeSig, Tremolo } from '../core/model'
+import { ImportError, MAX_BARS, MAX_BEATS, TOO_MANY, whammyMove, type ImportedBar, type ImportedSong, type ImportedTrack } from './song'
 
 const VALUES: Record<string, Duration['value']> = { Whole: 1, Half: 2, Quarter: 4, Eighth: 8, '16th': 16, '32nd': 32, '64th': 64 }
 
@@ -32,7 +32,11 @@ function rhythm(e: Element | undefined, left: Set<string>): Duration {
   return d
 }
 
-function readNote(e: Element, strings: number, left: Set<string>): Note | null {
+const TREMOLO: Record<string, Tremolo> = { '1/2': 8, '1/4': 16, '1/8': 32 }
+
+/** `open`: how the open strings sound, high → low. */
+function readNote(e: Element, open: number[], left: Set<string>): Note | null {
+  const strings = open.length
   const string = prop(e, 'String'), fret = prop(e, 'Fret')
   if (!string || !fret) return null
   const s = strings - 1 - number(kid(string, 'String')), f = number(kid(fret, 'Fret'))
@@ -61,9 +65,15 @@ function readNote(e: Element, strings: number, left: Set<string>): Note | null {
   if (text(kid(e, 'AntiAccent')) === 'Normal') n.ghost = true
   if (kid(e, 'LetRing')) n.letRing = true
   const h = text(kid(prop(e, 'HarmonicType'), 'HType'))
-  if (on(e, 'Harmonic') || (h && h !== 'NoHarmonic')) n.harmonic = true
-  if (kid(e, 'Trill')) left.add('trills')
-  if (on(e, 'Tapped')) left.add('tapping signs')
+  if (/^(pinch|semi)$/i.test(h)) n.pinch = true
+  else if (on(e, 'Harmonic') || (h && h !== 'NoHarmonic')) n.harmonic = true
+  if (kid(e, 'Trill')) {
+    // the other note, by its sound
+    const fret = number(kid(e, 'Trill')) - open[s]!
+    if (fret >= 0 && fret <= MAX_FRET) n.trill = { fret }
+    else left.add('trills')
+  }
+  if (on(e, 'Tapped')) n.tap = true
   return n
 }
 
@@ -83,7 +93,8 @@ export function readGpif(xml: string): ImportedSong {
     return (staves.length ? staves : [t]).map((staff, i): ImportedTrack => {
       const tuning = prop(staff, 'Tuning') ?? prop(t, 'Tuning'), pitches = list(kid(tuning, 'Pitches')).map(Number)
       const drums = text(kid(t, 'InstrumentSet', 'Type')).toLowerCase() === 'drumkit' || kid(t, 'GeneralMidi')?.getAttribute('table') === 'Percussion' || pitches.length < 1 || pitches.length > 10 || pitches.some(p => !Number.isInteger(p) || p < 0 || p > 127)
-      const strings = pitches.length, left = new Set<string>(), at = column++
+      const left = new Set<string>(), at = column++
+      const capo = Math.min(24, Math.max(0, number(kid(prop(staff, 'CapoFret') ?? prop(t, 'CapoFret'), 'Fret')))), open = [...pitches].reverse().map(p => p + capo)
       /** bars that are named again are not read again */
       const known = new Map<string | undefined, ImportedBar['beats']>()
       const read = (id: string | undefined): ImportedBar['beats'] => {
@@ -96,17 +107,33 @@ export function readGpif(xml: string): ImportedSong {
         if (ids.slice(1).some(v => v !== '-1' && list(kid(voices.get(v), 'Beats')).some(b => kid(beats.get(b), 'Notes')))) left.add('a second voice')
         const own = list(kid(voices.get(ids[0] ?? ''), 'Beats'))
         if (total + own.length > MAX_BEATS) throw new ImportError(TOO_MANY)
-        return own.flatMap((b): Omit<Beat, 'id'>[] => {
+        /** the grace notes that wait for their beat */
+        let before: Note[] = []
+        const read = own.flatMap((b): Omit<Beat, 'id'>[] => {
           const beat = beats.get(b)
           if (!beat) return []
-          if (kid(beat, 'GraceNotes')) { left.add('grace notes'); return [] }
-          if (kid(beat, 'Tremolo')) left.add('tremolo picking')
-          if (kid(beat, 'Whammy') || on(beat, 'WhammyBar')) left.add('whammy bar')
           const all = list(kid(beat, 'Notes')).slice(0, 20).map(n => notes.get(n)).filter(n => n !== undefined), used = new Set<number>()
-          const got = all.map(n => readNote(n, strings, left)).filter((n): n is Note => n !== null && !used.has(n.string) && !!used.add(n.string)).sort((x, y) => x.string - y.string)
-          const palmMute = all.some(n => on(n, 'PalmMuted'))
-          return [{ duration: rhythm(rhythms.get(kid(beat, 'Rhythm')?.getAttribute('ref') ?? ''), left), rest: !got.length, notes: got, ...(palmMute && got.length ? { palmMute: true } : {}) }]
+          const got = all.map(n => readNote(n, open, left)).filter((n): n is Note => n !== null && !used.has(n.string) && !!used.add(n.string)).sort((x, y) => x.string - y.string)
+          if (kid(beat, 'GraceNotes')) {
+            if (before.length) left.add('several grace notes in a row')
+            before = got
+            return []
+          }
+          // a grace note belongs to the note after it on its string
+          for (const g of before) {
+            const n = got.find(o => o.string === g.string)
+            if (n) n.grace = { fret: g.fret, ...(g.slide === 'to-next' ? { slide: true } : {}) }
+            else left.add('grace notes on another string')
+          }
+          before = []
+          const palmMute = all.some(n => on(n, 'PalmMuted')), picked = kid(beat, 'Tremolo') && got.length ? TREMOLO[text(kid(beat, 'Tremolo'))] ?? 16 : undefined
+          const w = kid(beat, 'Whammy'), spots = ['origin', 'middle', 'destination'] as const
+          const points = w ? spots.map(p => Number(w.getAttribute(`${p}Value`)) || 0) : on(beat, 'WhammyBar') ? spots.map(p => number(kid(prop(beat, `WhammyBar${p[0]!.toUpperCase()}${p.slice(1)}Value`), 'Float'))) : []
+          const whammy = got.length && points.length ? whammyMove(points.map(p => p / 50)) : undefined
+          return [{ duration: rhythm(rhythms.get(kid(beat, 'Rhythm')?.getAttribute('ref') ?? ''), left), rest: !got.length, notes: got, ...(palmMute && got.length ? { palmMute: true } : {}), ...(picked ? { tremolo: picked } : {}), ...(whammy ? { whammy } : {}) }]
         })
+        if (before.length) left.add('grace notes at the end of a bar')
+        return read
       }
       const out: ImportedBar[] = []
       if (!drums) masters.forEach((m, i) => {
@@ -123,7 +150,7 @@ export function readGpif(xml: string): ImportedSong {
         if ((total += b.beats.length) > MAX_BEATS) throw new ImportError(TOO_MANY)
         out.push(b)
       })
-      return { name: (text(kid(t, 'Name')) || 'Track') + (staves.length > 1 ? ` (staff ${i + 1})` : ''), tuning: [...pitches].reverse(), capo: Math.min(24, Math.max(0, number(kid(prop(staff, 'CapoFret') ?? prop(t, 'CapoFret'), 'Fret')))), drums, bars: out, leftOut: left }
+      return { name: (text(kid(t, 'Name')) || 'Track') + (staves.length > 1 ? ` (staff ${i + 1})` : ''), tuning: [...pitches].reverse(), capo, drums, bars: out, leftOut: left }
     })
   })
   const key = number(kid(masters[0], 'Key', 'AccidentalCount'))

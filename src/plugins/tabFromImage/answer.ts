@@ -7,7 +7,7 @@ import { BEATS_SCHEMA, parseBeats } from './beatText'
 import { newId, type Beat, type DurationValue, type Measure, type Note, type Score } from '../../core/model'
 
 const DURATIONS = ['1/1', '1/2', '1/4', '1/8', '1/16', '1/32'] as const
-const TECHNIQUES = ['hammer', 'pull', 'slide', 'slideIn', 'slideOut', 'release', 'prebend', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic', 'tie'] as const
+const TECHNIQUES = ['hammer', 'pull', 'slide', 'slideIn', 'slideOut', 'release', 'prebend', 'vibrato', 'dead', 'ghost', 'letRing', 'harmonic', 'pinch', 'tap', 'tie'] as const
 /** Bend amounts as written over a bend arrow, and their size in semitones. */
 const BENDS = { none: 0, '1/4': 0.5, '1/2': 1, full: 2, '1 1/2': 3, '2': 4 } as const
 type BendAmount = keyof typeof BENDS
@@ -25,9 +25,11 @@ export interface TabAnswer {
       triplet: boolean
       rest: boolean
       palmMute: boolean
+      /** tremolo picking in this length */
+      tremolo?: 8 | 16 | 32
       /** string 1 is the highest string */
       /** `bend` is required in the schema; a missing one reads as 'none' */
-      notes: { string: number; fret: number; bend?: BendAmount; techniques: (typeof TECHNIQUES)[number][] }[]
+      notes: { string: number; fret: number; bend?: BendAmount; techniques: (typeof TECHNIQUES)[number][]; grace?: { fret: number; slide?: boolean }; trill?: number }[]
     }[]
   }[]
   confidence: 'high' | 'medium' | 'low'
@@ -80,7 +82,7 @@ export function barProblem(beats: Beats, strings: number): string | null {
     const seen = new Set<number>()
     for (const n of b.notes) {
       if (n.string < 1 || n.string > strings) return `has a note on string ${n.string}.`
-      if (n.fret < 0 || n.fret > MAX_FRET) return `has fret ${n.fret}, which is past fret ${MAX_FRET}.`
+      for (const f of [n.fret, n.grace?.fret ?? 0, n.trill ?? 0]) if (f < 0 || f > MAX_FRET) return `has fret ${f}, which is past fret ${MAX_FRET}.`
       if (seen.has(n.string)) return `has two notes on string ${n.string} at once.`
       seen.add(n.string)
     }
@@ -121,19 +123,21 @@ const PITCH_CLASS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9
 /** Reference pitches for picking each string's octave: standard tuning, then a fourth lower per extra string. */
 const reference = (i: number) => [64, 59, 55, 50, 45, 40][i] ?? 40 - 5 * (i - 5)
 
-/** Note names (high → low) as MIDI pitches, each in the octave nearest standard tuning; null if a name is not a note. */
-export function tuningFromNames(names: string[]): number[] | null {
+/** Note names (high → low) as MIDI pitches, each in the octave nearest `like` (standard tuning by default); null if a name is not a note. */
+export function tuningFromNames(names: string[], like?: number[]): number[] | null {
   const out: number[] = []
   for (const [i, raw] of names.entries()) {
     const m = /^([A-Ga-g])([#♯b♭]?)$/.exec(raw.trim())
     if (!m) return null
     const pc = (PITCH_CLASS[m[1]!.toUpperCase()]! + (m[2] === '#' || m[2] === '♯' ? 1 : m[2] ? -1 : 0) + 12) % 12
-    const ref = reference(i)
+    const ref = like?.[i] ?? reference(i)
     const below = ref - ((ref - pc + 1200) % 12)
     out.push(ref - below <= 6 ? below : below + 12)
   }
   return out
 }
+
+const otherStrings = (image: number, song: number) => `The image has ${image} strings; the song has ${song}. Choose a tuning with ${image} strings at the top first.`
 
 const DURATION_VALUE: Record<(typeof DURATIONS)[number], DurationValue> = { '1/1': 1, '1/2': 2, '1/4': 4, '1/8': 8, '1/16': 16, '1/32': 32 }
 
@@ -155,8 +159,13 @@ function toNote(n: TabAnswer['bars'][number]['beats'][number]['notes'][number]):
     else if (t === 'ghost') note.ghost = true
     else if (t === 'letRing') note.letRing = true
     else if (t === 'harmonic') note.harmonic = true
+    else if (t === 'pinch') note.pinch = true
+    else if (t === 'tap') note.tap = true
     else if (t === 'tie') note.tieFromPrev = true
   }
+  if (note.harmonic) delete note.pinch
+  if (n.grace) note.grace = { ...n.grace }
+  if (n.trill !== undefined) note.trill = { fret: n.trill }
   return note
 }
 
@@ -171,12 +180,12 @@ export function answerToMeasures(a: TabAnswer, score: Score): { measures: Measur
   const strings = score.tuning.length
   let tuning: number[] | null = null
   if (a.tuning && a.tuning.length > 0) {
-    if (a.tuning.length !== strings) throw new AnswerError(`The image has ${a.tuning.length} strings; the song has ${strings}.`)
-    tuning = tuningFromNames(a.tuning)
+    if (a.tuning.length !== strings) throw new AnswerError(otherStrings(a.tuning.length, strings))
+    tuning = tuningFromNames(a.tuning, score.tuning)
     if (!tuning) warnings.push('The tuning in the image could not be read.')
   }
   const highest = Math.max(0, ...a.bars.flatMap(b => b.beats.flatMap(bt => bt.notes.map(n => n.string))))
-  if (highest > strings) throw new AnswerError(`The image has ${highest} strings; the song has ${strings}.`)
+  if (highest > strings) throw new AnswerError(otherStrings(highest, strings))
 
   const ts = a.timeSignature
   const meter = ts && ts.num >= 1 && ts.num <= 32 && [1, 2, 4, 8, 16, 32].includes(ts.den) ? ts : { num: 4, den: 4 }
@@ -192,6 +201,7 @@ export function answerToMeasures(a: TabAnswer, score: Score): { measures: Measur
         notes: b.rest ? [] : b.notes.map(toNote),
       }
       if (b.palmMute && !b.rest) beat.palmMute = true
+      if (b.tremolo && !b.rest) beat.tremolo = b.tremolo
       return beat
     })
     return { id: newId(), voices: [{ beats }], ...(bi === 0 ? { timeSignature: { ...meter } } : {}) }

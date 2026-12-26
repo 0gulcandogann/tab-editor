@@ -2,7 +2,7 @@ import { measureFill } from '../core/duration'
 import type { Beat, Score, TimeSig } from '../core/model'
 import { meters, readingOrder } from '../core/order'
 import { NOTATION, NOTATION_BLOCK } from '../notation/geometry'
-import { halfBox } from './techniques'
+import { besideWidth, halfBox } from './techniques'
 
 export interface BeatBox { ref: number; beat: number; x: number; width: number }
 export interface MeasureBox {
@@ -30,6 +30,7 @@ export function beatWidth(beat: Beat): number {
     // a wide number box such as (12) or ‹12›
     const box = halfBox(n) * 2
     if (box > 24) w = Math.max(w, box + 10)
+    w = Math.max(w, besideWidth(n))
   }
   return w
 }

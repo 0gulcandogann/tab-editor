@@ -42,3 +42,13 @@ test('other clear spellings of the same thing are read too', () => {
   expect(note('3/7r')).toBeUndefined()
   expect(parseBeats('8..:3/2')).toBeNull()
 })
+
+test('the marks of the picking hand and the small notes', () => {
+  const note = (t: string) => parseBeats(`8:${t}`)?.[0]!.notes[0]
+  expect(note('2/7a(5)')).toEqual({ string: 2, fret: 7, bend: 'none', techniques: [], grace: { fret: 5 } })
+  expect(note('2/7as(5)b(full)')).toEqual({ string: 2, fret: 7, bend: 'full', techniques: [], grace: { fret: 5, slide: true } })
+  expect(note('2/7k(9)TH')).toEqual({ string: 2, fret: 7, bend: 'none', techniques: ['tap', 'pinch'], trill: 9 })
+  expect(parseBeats('4.p32:2/7')?.[0]).toMatchObject({ duration: '1/4', dotted: true, tremolo: 32 })
+  expect(parseBeats('4p16m:2/7')?.[0]).toMatchObject({ palmMute: true, tremolo: 16 })
+  for (const bad of ['4p5:2/7', '4:2/7a()', '4:2/7a(5', '4:2/7k(999)', '4p:2/7']) expect(parseBeats(bad), bad).toBeNull()
+})

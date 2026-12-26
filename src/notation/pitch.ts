@@ -1,5 +1,5 @@
 import type { Score } from '../core/model'
-import { soundingPitch } from '../core/tuning'
+import { isBass, soundingPitch } from '../core/tuning'
 
 /** 0..6 = C D E F G A B */
 export type Letter = 0 | 1 | 2 | 3 | 4 | 5 | 6
@@ -35,6 +35,9 @@ export function keyAlter(letter: Letter, keySignature: number): -1 | 0 | 1 {
   if (keySignature < 0) return FLAT_ORDER.slice(0, -keySignature).includes(letter) ? -1 : 0
   return 0
 }
+
+/** Added to a staff step: the bass clef reads twelve steps lower than the treble clef. */
+export const clefShift = (score: Score) => (isBass(score.tuning) ? 12 : 0)
 
 /** Diatonic steps above the bottom treble line (E4 = 0). */
 export function staffStep(p: Spelled): number {

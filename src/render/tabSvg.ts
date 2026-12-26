@@ -5,15 +5,14 @@ import { beatRange, inRange } from '../editor/beats'
 import { selectedRange } from '../editor/selection'
 import { notationSystems } from './notationSvg'
 import { placementMarks } from './sectionMarks'
-import { fretLabel, halfBox, renderTechniques } from './techniques'
+import { pitchName as noteName } from '../core/tuning'
+import { fretLabel, halfBox, renderTechniques, tremoloSlashes } from './techniques'
 import { TAB, TIME_SIG_WIDTH, tabTop, type TabLayout } from './tabLayout'
 
-const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-export const noteName = (midi: number) => NOTE_NAMES[((midi % 12) + 12) % 12]!
-
-
 function stem(beat: Beat, x: number, yTop: number): string {
-  if (beat.rest || beat.duration.value === 1) return ''
+  if (beat.rest) return ''
+  const picked = beat.tremolo ? tremoloSlashes('t-trem', beat.tremolo, x, yTop + 7) : ''
+  if (beat.duration.value === 1) return picked
   const len = beat.duration.value === 2 ? 14 : 26
   let s = `<line class="t-stem" x1="${x}" x2="${x}" y1="${yTop}" y2="${yTop + len}"/>`
   const flags = Math.max(0, Math.log2(beat.duration.value) - 2)
@@ -23,7 +22,7 @@ function stem(beat: Beat, x: number, yTop: number): string {
   }
   for (let d = 0; d < beat.duration.dots; d++) s += `<circle class="t-dot" cx="${x + 5 + d * 4}" cy="${yTop + len - 3}" r="1.6"/>`
   if (beat.duration.tuplet) s += `<text class="t-mark" x="${x}" y="${yTop + len + 11}" text-anchor="middle">${beat.duration.tuplet.n}</text>`
-  return s
+  return s + picked
 }
 
 export const renderTabSvg = (score: Score, layout: TabLayout, cursor: Cursor | null): string =>

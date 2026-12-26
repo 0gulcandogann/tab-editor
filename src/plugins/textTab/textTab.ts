@@ -1,3 +1,4 @@
+import { whammyLabel } from '../../core/edits'
 import type { Beat, Note, Score } from '../api'
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -14,8 +15,20 @@ function label(n: Note): string {
   let base = n.dead ? 'x' : String(n.fret)
   if (!n.dead && n.harmonic) base = `<${base}>`
   if (!n.dead && (n.tieFromPrev || n.ghost)) base = `(${base})`
-  return (n.slideIn ? '/' : '') + base + (n.hammerPull ? 'h' : '') + (n.bend && !n.dead ? bendText(n) : '')
+  return (n.slideIn ? '/' : '') + (n.grace ? `g${n.grace.fret}${n.grace.slide ? '/' : 'h'}` : '') + (n.tap ? 't' : '') + base + (n.trill ? `tr${n.trill.fret}` : '') + (n.pinch && !n.dead ? 'ph' : '') + (n.hammerPull ? 'h' : '') + (n.bend && !n.dead ? bendText(n) : '')
     + (n.slide === 'to-next' ? '/' : n.slide === 'out' ? '\\' : '') + (n.vibrato ? '~' : '')
+}
+
+/** What the picking hand and the bar do; written behind the highest note of the beat. */
+const beatText = (b: Beat) => (b.tremolo ? `tp${b.tremolo}` : '') + (b.whammy ? `w(${whammyLabel(b.whammy.semitones)})${b.whammy.back ? 'r' : ''}` : '')
+/** Signs that not every reader knows, explained when they are used. */
+function legend(score: Score): string[] {
+  const beats = score.measures.flatMap(m => m.voices[0]?.beats ?? []), notes = beats.flatMap(b => b.notes)
+  const used = [
+    notes.some(n => n.grace) && 'g5h7 grace note', notes.some(n => n.tap) && 't12 tap', notes.some(n => n.trill) && '7tr9 trill', notes.some(n => n.pinch && !n.dead) && '7ph pinch harmonic',
+    beats.some(b => b.tremolo) && 'tp16 tremolo picking', beats.some(b => b.whammy) && 'w(-1) whammy bar, r and back',
+  ].filter(Boolean)
+  return used.length ? [`Marks: ${used.join(', ')}`] : []
 }
 
 /** One measure as text: a column per beat ('-' + label padded with '-'), then '-|'. */
@@ -27,7 +40,7 @@ function bar(beats: Beat[], strings: number): BarText {
   for (const b of beats) {
     const labels = Array.from({ length: strings }, (_, s) => {
       const n = b.notes.find(x => x.string === s)
-      return n ? label(n) : ''
+      return n ? label(n) + (n === b.notes[0] ? beatText(b) : '') : ''
     })
     const w = Math.max(1, ...labels.map(l => l.length))
     if (b.palmMute) muted.push([lines[0]!.length, lines[0]!.length + w + 1])
@@ -71,6 +84,7 @@ export function toTextTab(score: Score, opts: { width?: number } = {}): string {
   if (title) out.push(title)
   out.push(`Tuning: ${score.tuning.map(pitchName).reverse().join(' ')}`)
   if (score.capo > 0) out.push(`Capo: ${score.capo}`)
+  out.push(...legend(score))
 
   const measures = new Map(score.measures.map(m => [m.id, m]))
   for (const p of score.songOrder) {

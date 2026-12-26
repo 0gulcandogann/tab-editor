@@ -31,8 +31,22 @@ export interface Note {
   dead?: boolean
   ghost?: boolean
   letRing?: boolean
+  /** a natural harmonic */
   harmonic?: boolean
+  /** a pinch harmonic; never together with `harmonic` */
+  pinch?: boolean
+  /** hit with a finger of the picking hand */
+  tap?: boolean
+  /** a quick note on this string just before this one, tied on by an arc or a slide */
+  grace?: { fret: number; slide?: boolean }
+  /** quickly back and forth with this fret */
+  trill?: { fret: number }
 }
+
+/** What the whammy bar does during a beat: negative goes down; `back` returns to where it began. */
+export interface Whammy { semitones: number; back?: boolean }
+/** Tremolo picking: the note is picked again and again in this length. */
+export type Tremolo = 8 | 16 | 32
 
 export interface Beat {
   id: string
@@ -40,6 +54,8 @@ export interface Beat {
   rest: boolean
   notes: Note[]
   palmMute?: boolean
+  tremolo?: Tremolo
+  whammy?: Whammy
 }
 
 export interface Voice {

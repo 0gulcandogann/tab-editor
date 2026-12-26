@@ -2,7 +2,8 @@
  * What every reader (text tab, Guitar Pro) makes of its source, and how that becomes a song.
  * Bars are as written; repeats and markers are kept as signs and only become sections here.
  */
-import { newId, type Beat, type Measure, type Placement, type Score, type Section, type TimeSig } from '../core/model'
+import { MAX_WHAMMY } from '../core/edits'
+import { newId, type Beat, type Measure, type Placement, type Score, type Section, type TimeSig, type Whammy } from '../core/model'
 import { validateScore } from '../core/format'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 
@@ -39,6 +40,13 @@ export interface ImportedSong {
 
 /** A source that cannot be read; the message is for the user. */
 export class ImportError extends Error { override name = 'ImportError' }
+
+/** What the whammy bar does, from where it is during the beat (in semitones); undefined when it does not move. */
+export function whammyMove(points: number[]): Whammy | undefined {
+  const far = points.reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0), semitones = Math.max(-MAX_WHAMMY, Math.min(MAX_WHAMMY, Math.round(far * 2) / 2))
+  if (!semitones) return undefined
+  return { semitones, ...(Math.abs(points[points.length - 1]!) < Math.abs(far) - 0.25 ? { back: true } : {}) }
+}
 
 export const MAX_BARS = 4000
 /** In all tracks together: a small file can name the same bar over and over. */

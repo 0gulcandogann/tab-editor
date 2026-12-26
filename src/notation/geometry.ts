@@ -13,9 +13,9 @@ export function stepY(step: number): number {
   return ((8 - step) * NOTATION.lineGap) / 2
 }
 
-export function beatGeometry(input: { spelled: Spelled; accidental: Accidental }[], value: DurationValue, x: number): BeatGeom {
+export function beatGeometry(input: { spelled: Spelled; accidental: Accidental }[], value: DurationValue, x: number, shift12 = 0): BeatGeom {
   const heads: HeadGeom[] = input
-    .map(h => { const step = staffStep(h.spelled); return { step, y: stepY(step), xOffset: 0, accidental: h.accidental } })
+    .map(h => { const step = staffStep(h.spelled) + shift12; return { step, y: stepY(step), xOffset: 0, accidental: h.accidental } })
     .sort((a, b) => a.step - b.step)
   const avg = heads.reduce((s, h) => s + h.step, 0) / Math.max(1, heads.length)
   const stemUp = avg < 4

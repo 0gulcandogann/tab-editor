@@ -6,9 +6,10 @@ import { selectedRange } from '../editor/selection'
 import { measureAccidentals, type Accidental } from '../notation/accidentals'
 import { beamGroups } from '../notation/beaming'
 import { beatGeometry, NOTATION, stepY, type BeatGeom } from '../notation/geometry'
-import { spell, staffStep, writtenPitch } from '../notation/pitch'
+import { clefShift, keyAlter, spell, staffStep, writtenPitch } from '../notation/pitch'
 import { escText, placementMarks } from './sectionMarks'
 import { TAB, TIME_SIG_WIDTH, staffTop, type BeatBox, type TabLayout } from './tabLayout'
+import { tremoloSlashes } from './techniques'
 
 const { lineGap, headRx, headRy, stemLen } = NOTATION
 const STAFF_H = 4 * lineGap
@@ -40,7 +41,7 @@ export const renderNotationSvg = (score: Score, layout: TabLayout, cursor: Curso
 /** The notation, line by line. */
 export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor | null): string[] {
   const refs = readingOrder(score), sigs = meters(score), byId = new Map(score.measures.map(m => [m.id, m]))
-  const k = score.keySignature
+  const k = score.keySignature, shift = clefShift(score), bass = shift > 0
   return layout.systems.map(sys => {
     let out = ''
     const top = staffTop(sys)
@@ -50,11 +51,12 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
 
     for (let i = 0; i < 5; i++) out += `<line class="n-line" x1="0" x2="${end}" y1="${top + i * lineGap}" y2="${top + i * lineGap}"/>`
     out += `<line class="n-bar" x1="0" x2="0" y1="${top}" y2="${top + STAFF_H}"/>`
-    out += `<text class="n-clef" x="16" y="${top + STAFF_H + 6}" text-anchor="middle">𝄞</text>`
-    out += `<text class="n-clef8" x="18" y="${top + STAFF_H + 25}" text-anchor="middle">8</text>`
+    out += bass
+      ? `<text class="n-clef" x="16" y="${top + STAFF_H - 2}" text-anchor="middle">𝄢</text><text class="n-clef8" x="16" y="${top + STAFF_H + 10}" text-anchor="middle">8</text>`
+      : `<text class="n-clef" x="16" y="${top + STAFF_H + 6}" text-anchor="middle">𝄞</text><text class="n-clef8" x="18" y="${top + STAFF_H + 25}" text-anchor="middle">8</text>`
     const steps = k > 0 ? SHARP_STEPS.slice(0, k) : FLAT_STEPS.slice(0, -k)
     steps.forEach((s, i) => {
-      out += `<text class="n-acc n-keysig" x="${TAB.clefWidth - 8 + i * 8 + 6}" y="${r(yOf(s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
+      out += `<text class="n-acc n-keysig" x="${TAB.clefWidth - 8 + i * 8 + 6}" y="${r(yOf(bass ? s - 2 : s) + 4)}" text-anchor="middle">${k > 0 ? '♯' : '♭'}</text>`
     })
 
     // selection and cursor column first so they sit under the notes
@@ -96,11 +98,11 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         const deadSteps = new Set<number>()
         beat.notes.forEach((n, i) => {
           if (!sp[i]) return
-          const st = staffStep(sp[i]!)
+          const st = staffStep(sp[i]!) + shift
           stepOfString.set(n.string, st)
           if (n.dead) deadSteps.add(st)
         })
-        const geom = sounding(beat) ? beatGeometry(sp.map((s, i) => ({ spelled: s, accidental: accs[bb.beat]![i] ?? null })), beat.duration.value, bb.x) : null
+        const geom = sounding(beat) ? beatGeometry(sp.map((s, i) => ({ spelled: s, accidental: accs[bb.beat]![i] ?? null })), beat.duration.value, bb.x, shift) : null
         return { bb, beat, geom, deadSteps, stepOfString }
       })
 
@@ -182,6 +184,21 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
         tupletRun = []
       }
 
+      /** A small struck-through note before the beat, with an arc to its note. */
+      const graceNote = (fret: number, string: number, x: number, to: number | undefined): string => {
+        const sp = spell(writtenPitch(score, string, fret), k), st = staffStep(sp) + shift, y = yOf(st)
+        let g = ''
+        for (let s = -2; s >= st; s -= 2) g += `<line class="n-ledger" x1="${r(x - 5)}" x2="${r(x + 5)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
+        for (let s = 10; s <= st; s += 2) g += `<line class="n-ledger" x1="${r(x - 5)}" x2="${r(x + 5)}" y1="${r(yOf(s))}" y2="${r(yOf(s))}"/>`
+        const other = spelled.flat().some(o => o.letter === sp.letter && o.octave === sp.octave && o.alter !== sp.alter)
+        if (sp.alter !== keyAlter(sp.letter, k) || other) g += `<text class="n-gacc" x="${r(x - 7)}" y="${r(y + 3)}" text-anchor="middle">${ACC_GLYPH[sp.alter > 0 ? 'sharp' : sp.alter < 0 ? 'flat' : 'natural']}</text>`
+        const sx = x + 2.8, tip = y - 17
+        g += `<ellipse class="n-head" cx="${r(x)}" cy="${r(y)}" rx="3" ry="2.3" transform="rotate(-20 ${r(x)} ${r(y)})"/><line class="n-stem" x1="${r(sx)}" x2="${r(sx)}" y1="${r(y)}" y2="${r(tip)}"/>`
+        g += `<path class="n-flag" d="M${r(sx)} ${r(tip)} c 0 4 6 5 4.5 10"/><line class="n-stem" x1="${r(sx - 4)}" x2="${r(sx + 5)}" y1="${r(tip + 9)}" y2="${r(tip + 3)}"/>`
+        if (to !== undefined) g += `<path class="n-slur" d="M${r(x + 1)} ${r(y + 4)} Q${r(x + 6)} ${r(Math.max(y, yOf(to)) + 9)} ${r(x + 11)} ${r(yOf(to) + 5)}"/>`
+        return g
+      }
+
       for (const d of drawn) {
         const { bb, beat, geom } = d
         if (beat.duration.tuplet) tupletRun.push(d)
@@ -232,6 +249,15 @@ export function notationSystems(score: Score, layout: TabLayout, cursor: Cursor 
             for (let f = 0; f < flags; f++) out += flagPath(stemX, up ? to + f * 6 : to - f * 6, up)
           }
         }
+
+        const high = top + geom.heads[geom.heads.length - 1]!.y, low = top + geom.heads[0]!.y
+        const tip = v < 2 ? null : beam ? beam.beamY : up ? high - stemLen : low + stemLen
+        if (beat.tremolo) out += tip === null
+          ? tremoloSlashes('n-trem', beat.tremolo, bb.x, high - 13)
+          : tremoloSlashes('n-trem', beat.tremolo, up ? bb.x + headRx : bb.x - headRx, ((up ? high - headRy : low + headRy) + tip) / 2 + (beam || v < 8 ? 0 : up ? 3 : -3))
+        if (beat.notes.some(n => n.trill)) out += `<text class="n-tr" x="${r(bb.x)}" y="${r(Math.min(top, high - headRy, up && tip !== null ? tip : Infinity) - 5)}" text-anchor="middle">tr</text>`
+        const crowded = geom.heads.some(h => h.accidental)
+        for (const n of beat.notes) if (n.grace) out += graceNote(n.grace.fret, n.string, bb.x - (crowded ? 25 : 14), d.stepOfString.get(n.string))
 
         // ties from the previous beat on the same string
         const idx = sys.beats.indexOf(bb)

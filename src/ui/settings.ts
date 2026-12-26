@@ -1,7 +1,7 @@
 /** The Settings window: how the app looks, new versions, earlier versions of the song, AI, and what this is. */
 import { parseScore } from '../core/format'
 import type { Score } from '../core/model'
-import { TUNINGS } from '../core/tuning'
+import { tuningOptions } from './tunings'
 import type { History, VersionInfo } from '../io/history'
 import { DOWNLOAD_PAGE } from '../io/updates'
 import type { AiAccess } from '../plugins/api'
@@ -107,7 +107,7 @@ export function openSettings(root: HTMLElement, deps: SettingsDeps, first: Page 
       group.append(el('label', {}, i, shown))
     }
     const tuning = el('select')
-    tuning.append(...Object.keys(TUNINGS).map(n => { const o = el('option', { text: n }); o.value = n; return o }))
+    tuning.append(...tuningOptions(localStorage))
     tuning.value = deps.newTuning()
     tuning.addEventListener('change', () => deps.setNewTuning(tuning.value))
     return [

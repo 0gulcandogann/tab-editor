@@ -1,9 +1,9 @@
-import { applyEdit, BEND_STEPS, MAX_FRET, type Edit, type NoteFlag } from '../core/edits'
+import { applyEdit, BEND_STEPS, MAX_FRET, type Edit } from '../core/edits'
 import { measureFill } from '../core/duration'
 import { newId, type Beat, type Duration, type DurationValue, type Score } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import { initialCursor, type Cursor } from './cursor'
-import { beatAt, beatRange, clearBeats, removeBeats, toolEdits } from './beats'
+import { beatAt, beatRange, clearBeats, FLAG_KEYS, nextTremolo, nextWhammy, removeBeats, toolEdits } from './beats'
 import { collapse, deleteSelectionEdits, makeSectionEdits, nextSectionName, selectedRange } from './selection'
 
 export { initialCursor, type Cursor }
@@ -12,8 +12,11 @@ export const TWO_DIGIT_MS = 600
 
 export interface PendingDigit {
   at: { ref: number; beat: number; string: number }
+  /** -1 while none is typed yet */
   digit: number
   time: number
+  /** the digits are for the grace note or the trill of the note there */
+  into?: 'grace' | 'trill'
 }
 
 export interface KeyInput {
@@ -25,6 +28,9 @@ export interface KeyInput {
   time: number
 }
 
+/** The other fret of a trill or grace note, before one is typed. */
+const besides = (fret: number, by: number) => (fret + by >= 0 && fret + by <= MAX_FRET ? fret + by : fret - by)
+
 export interface KeyResult {
   edits: Edit[]
   cursor: Cursor
@@ -33,8 +39,6 @@ export interface KeyResult {
   /** true when these edits continue the previous key's edit (second digit of a two-digit fret) */
   mergeWithPrevious: boolean
 }
-
-const FLAG_KEYS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev', g: 'ghost', i: 'letRing', n: 'harmonic' }
 
 function beatsAt(score: Score, ref: number): Beat[] {
   const r = readingOrder(score)[ref]
@@ -74,8 +78,8 @@ export function handleKey(score: Score, cursorIn: Cursor, pending: PendingDigit 
       if (k.key === 'Backspace') { const r = removeBeats(score, cursorIn); return result(r.edits, r.cursor) }
     }
     // a tool works on everything that is selected
-    if ((beatRange(cursorIn) || selectedRange(cursorIn)) && !k.ctrl && !k.shift && k.key.length === 1) {
-      const edits = toolEdits(score, cursorIn, k.key.toLowerCase())
+    if ((beatRange(cursorIn) || selectedRange(cursorIn)) && !k.ctrl && k.key.length === 1) {
+      const edits = toolEdits(score, cursorIn, (k.shift ? 'shift+' : '') + k.key.toLowerCase())
       if (edits) return result(edits, { ...cursorIn, duration: beatAt(edits.reduce(applyEdit, score), cursorIn)?.duration ?? cursorIn.duration })
     }
     if (cursorIn.anchor !== undefined) {
@@ -141,8 +145,16 @@ function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | nul
     const d = Number(k.key)
     const spot = { ref: cursor.ref, beat: cursor.beat, string: cursor.string }
     const same = pending && pending.at.ref === spot.ref && pending.at.beat === spot.beat && pending.at.string === spot.string
-    const combined = pending ? pending.digit * 10 + d : -1
-    if (same && k.time - pending!.time <= TWO_DIGIT_MS && combined <= MAX_FRET) {
+    const combined = pending && pending.digit >= 0 ? pending.digit * 10 + d : -1
+    const soon = !!same && k.time - pending!.time <= TWO_DIGIT_MS
+    // after A or Shift+V the digits are for the grace note or the trill
+    const into = same && pending!.into && (pending!.digit < 0 || soon) ? pending!.into : null, on = beat.notes.find(n => n.string === cursor.string)
+    if (into && on) {
+      const two = combined >= 0 && combined <= MAX_FRET, fret = two ? combined : d
+      const edit: Edit = into === 'grace' ? { type: 'setGrace', ...at, string: cursor.string, grace: { ...on.grace, fret } } : { type: 'setTrill', ...at, string: cursor.string, fret }
+      return done([edit], cursor, two ? null : { at: spot, digit: d, time: k.time, into }, true)
+    }
+    if (soon && combined >= 0 && combined <= MAX_FRET) {
       return done([{ type: 'setNote', ...at, string: cursor.string, fret: combined }], cursor, null, true)
     }
     return done([{ type: 'setNote', ...at, string: cursor.string, fret: d }], cursor, { at: spot, digit: d, time: k.time })
@@ -196,7 +208,23 @@ function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | nul
 
   const letter = k.key.length === 1 ? k.key.toLowerCase() : ''
   const note = beat.notes.find(n => n.string === cursor.string)
+  const spot = { ref: cursor.ref, beat: cursor.beat, string: cursor.string }
+  if (letter === 'v' && k.shift) {
+    if (!note) return done([])
+    if (note.trill) return done([{ type: 'setTrill', ...at, string: cursor.string, fret: null }])
+    return done([{ type: 'setTrill', ...at, string: cursor.string, fret: besides(note.fret, 2) }], cursor, { at: spot, digit: -1, time: k.time, into: 'trill' })
+  }
   switch (letter) {
+    case 'a': {
+      if (!note) return done([])
+      // an arc → a slide → off
+      const g = note.grace, grace = !g ? { fret: besides(note.fret, -2) } : g.slide ? null : { ...g, slide: true }
+      return done([{ type: 'setGrace', ...at, string: cursor.string, grace }], cursor, grace ? { at: spot, digit: -1, time: k.time, into: 'grace' } : null)
+    }
+    case 'm':
+      return done(beat.rest ? [] : [{ type: 'setTremolo', ...at, tremolo: nextTremolo(beat.tremolo) }])
+    case 'w':
+      return done(beat.rest ? [] : [{ type: 'setWhammy', ...at, whammy: nextWhammy(beat.whammy) }])
     case 't': {
       const { tuplet, ...rest } = beat.duration
       return setDur(tuplet ? rest : { ...rest, tuplet: { n: 3, of: 2 } })
@@ -228,7 +256,7 @@ function handlePlain(score: Score, cursorIn: Cursor, pending: PendingDigit | nul
       return done([{ type: 'setBend', ...at, string: cursor.string, bend: semis === undefined ? null : { ...b, semitones: semis } }])
     }
   }
-  const flag = FLAG_KEYS[letter]
+  const flag = (k.shift ? FLAG_KEYS[`shift+${letter}`] : undefined) ?? FLAG_KEYS[letter]
   if (flag) return done([{ type: 'toggleNoteFlag', ...at, string: cursor.string, flag }])
   return unhandled
 }

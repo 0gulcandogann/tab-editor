@@ -1,0 +1,45 @@
+/** The user's own tunings, and the lists to choose a tuning from. */
+import { pitchName, TUNING_GROUPS, TUNINGS } from '../core/tuning'
+
+export interface OwnTuning { name: string; tuning: number[] }
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+const KEY = 'tab-editor.tunings'
+const MAX_NAME = 40, MOST = 100
+
+export const sameTuning = (a: number[], b: number[]) => a.length === b.length && a.every((t, i) => t === b[i])
+export const isTuning = (t: unknown): t is number[] => Array.isArray(t) && t.length >= 1 && t.length <= 10 && t.every(n => Number.isInteger(n) && n >= 0 && n <= 127)
+/** The strings from low to high, the way players say a tuning. */
+export const spellTuning = (tuning: number[]) => [...tuning].reverse().map(pitchName).join(' ')
+
+export function ownTunings(storage: Store): OwnTuning[] {
+  try {
+    const all: unknown = JSON.parse(storage.getItem(KEY) ?? '[]')
+    if (!Array.isArray(all)) return []
+    return all.filter((o): o is OwnTuning => !!o && typeof o.name === 'string' && !!o.name.trim() && !(o.name in TUNINGS) && isTuning(o.tuning)).slice(0, MOST).map(o => ({ name: o.name.slice(0, MAX_NAME), tuning: [...o.tuning] }))
+  } catch { return [] }
+}
+/** Keeps a tuning under a name (the same name again replaces it); false when the name cannot be used. */
+export function keepTuning(storage: Store, name: string, tuning: number[]): boolean {
+  const n = name.trim().slice(0, MAX_NAME)
+  if (!n || n in TUNINGS || !isTuning(tuning)) return false
+  try { storage.setItem(KEY, JSON.stringify([...ownTunings(storage).filter(o => o.name !== n), { name: n, tuning }])); return true } catch { return false }
+}
+export function forgetTuning(storage: Store, name: string): void {
+  try { storage.setItem(KEY, JSON.stringify(ownTunings(storage).filter(o => o.name !== name))) } catch { /* it stays in the list */ }
+}
+export const tuningByName = (storage: Store, name: string): number[] | undefined =>
+  Object.hasOwn(TUNINGS, name) ? TUNINGS[name] : ownTunings(storage).find(o => o.name === name)?.tuning
+export const nameOfTuning = (storage: Store, tuning: number[]): string | undefined =>
+  Object.keys(TUNINGS).find(n => sameTuning(TUNINGS[n]!, tuning)) ?? ownTunings(storage).find(o => sameTuning(o.tuning, tuning))?.name
+
+/** All tunings by kind, the user's own last. */
+export function tuningOptions(storage: Store): HTMLOptGroupElement[] {
+  const group = (label: string, names: string[]) => {
+    const g = document.createElement('optgroup')
+    g.label = label
+    g.append(...names.map(n => { const o = document.createElement('option'); o.value = o.textContent = n; return o }))
+    return g
+  }
+  const own = ownTunings(storage)
+  return [...TUNING_GROUPS.map(g => group(g.name, Object.keys(g.tunings))), ...(own.length ? [group('Your own', own.map(o => o.name))] : [])]
+}

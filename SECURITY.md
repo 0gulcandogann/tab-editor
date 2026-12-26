@@ -25,7 +25,7 @@ There is no account, no tracking and no statistics. The full list is in [PRIVACY
 | When you open a link in *Import* | A request for that page | That site |
 | When the Windows installer finds no WebView2, the component that shows the window | A request to download it | Microsoft |
 
-Songs, earlier versions and recordings stay on your computer. API keys are kept in the system's credential store and are never shown again.
+Songs, riffs, earlier versions and recordings stay on your computer. API keys are kept in the system's credential store and are never shown again.
 
 ## Known limits
 

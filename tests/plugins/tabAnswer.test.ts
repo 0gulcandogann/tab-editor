@@ -87,13 +87,13 @@ test('fret 30, string 7 on six strings, zero bars or an empty non-rest beat thro
   expect(() => parse('not an object')).toThrow(AnswerError)
 })
 
-test('a string count different from the song throws "The image has 7 strings; the song has 6."', () => {
+test('a string count different from the song throws "The image has 7 strings; the song has 6. Choose a tuning with 7 strings at the top first."', () => {
   const seven = answer({
     tuning: ['E', 'B', 'G', 'D', 'A', 'E', 'B'],
     bars: [{ beats: [beat({ notes: [{ string: 7, fret: 0, techniques: [] }] })] }],
   })
   expect(() => answerToMeasures(parse(seven), createScore()))
-    .toThrow(new AnswerError('The image has 7 strings; the song has 6.'))
+    .toThrow(new AnswerError('The image has 7 strings; the song has 6. Choose a tuning with 7 strings at the top first.'))
   const noTuning = answer({ bars: [{ beats: [beat({ notes: [{ string: 7, fret: 0, techniques: [] }] })] }] })
   expect(() => answerToMeasures(parse(noTuning), createScore())).toThrow(AnswerError)
 })

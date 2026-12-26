@@ -1,7 +1,7 @@
 /** Working on beats: selecting some, copying, pasting over what is there, moving, and changing many at once. */
 import { durationTicks, measureCapacity } from '../core/duration'
-import { applyEdit, BEND_STEPS, MAX_FRET, type Edit, type NoteFlag } from '../core/edits'
-import { newId, type Beat, type Duration, type DurationValue, type Note, type Score } from '../core/model'
+import { applyEdit, BEND_STEPS, MAX_FRET, setFlag, TREMOLO_STEPS, WHAMMY_STEPS, type Edit, type NoteFlag } from '../core/edits'
+import { newId, type Beat, type Duration, type DurationValue, type Note, type Score, type Tremolo, type Whammy } from '../core/model'
 import { effectiveTimeSig, readingOrder } from '../core/order'
 import type { Cursor } from './cursor'
 import { collapse, selectedRange } from './selection'
@@ -121,7 +121,7 @@ export function pasteBeats(score: Score, c: Cursor, clip: Beat[], after = false)
     b.id = newId()
     b.notes = b.notes.filter(n => n.string < score.tuning.length)
     if (k === 0) b.notes.forEach(n => delete n.tieFromPrev) // tied to a note that is not here
-    if (!b.notes.length) { b.rest = true; delete b.palmMute }
+    if (!b.notes.length) { b.rest = true; delete b.palmMute; delete b.tremolo; delete b.whammy }
     first ??= { measureId, beat: i }
     const under = time(beats) < cap - EPS
     beats.splice(i++, 0, b)
@@ -176,17 +176,21 @@ export function setFret(score: Score, c: Cursor, fret: number): Edit[] {
   })
 }
 
-const FLAGS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev', g: 'ghost', i: 'letRing', n: 'harmonic' }
+/** The keys that switch a mark on a note; some have a relative on Shift. */
+export const FLAG_KEYS: Record<string, NoteFlag> = { h: 'hammerPull', v: 'vibrato', x: 'dead', l: 'tieFromPrev', g: 'ghost', i: 'letRing', n: 'harmonic', 'shift+h': 'tap', 'shift+n': 'pinch' }
+/** What comes after these when their key is pressed again; null = off. */
+export const nextTremolo = (t: Tremolo | undefined): Tremolo | null => TREMOLO_STEPS[t ? TREMOLO_STEPS.indexOf(t) + 1 : 0] ?? null
+export const nextWhammy = (w: Whammy | undefined): Whammy | null => WHAMMY_STEPS[w ? WHAMMY_STEPS.findIndex(s => s.semitones === w.semitones && !!s.back === !!w.back) + 1 : 0] ?? null
 /** What a tool does to all selected beats: on for all, or off when all have it. Null for keys that are for one beat only. */
 export function toolEdits(score: Score, c: Cursor, key: string): Edit[] | null {
   const places = targets(score, c), list = places.map(p => beatsOf(score, p.measureId)[p.beat]!), notes = list.flatMap(b => b.notes)
   const all = (fn: (b: Beat) => Beat) => change(score, places, fn)
   const eachNote = (fn: (n: Note) => Note) => all(b => ({ ...b, notes: b.notes.map(n => fn({ ...n })) }))
   const length = (fn: (d: Duration) => Duration) => all(b => ({ ...b, duration: fn(b.duration) }))
-  const flag = FLAGS[key]
+  const flag = FLAG_KEYS[key]
   if (flag) {
     const off = notes.every(n => n[flag])
-    return eachNote(n => { if (off) delete n[flag]; else n[flag] = true; return n })
+    return eachNote(n => { setFlag(n, flag, !off); return n })
   }
   switch (key) {
     case '-': return length(d => ({ ...d, value: Math.min(64, d.value * 2) as DurationValue }))
@@ -200,6 +204,14 @@ export function toolEdits(score: Score, c: Cursor, key: string): Edit[] | null {
     case 'p': {
       const off = list.filter(b => !b.rest).every(b => b.palmMute)
       return all(({ palmMute: _, ...b }) => (off || b.rest ? b : { ...b, palmMute: true }))
+    }
+    case 'm': {
+      const to = nextTremolo(list.find(b => !b.rest)?.tremolo)
+      return all(({ tremolo: _, ...b }) => (b.rest || !to ? b : { ...b, tremolo: to }))
+    }
+    case 'w': {
+      const to = nextWhammy(list.find(b => !b.rest)?.whammy)
+      return all(({ whammy: _, ...b }) => (b.rest || !to ? b : { ...b, whammy: { ...to } }))
     }
     case 's': {
       const off = notes.every(n => n.slide === 'to-next')

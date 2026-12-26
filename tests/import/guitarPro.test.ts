@@ -59,20 +59,20 @@ test.each([3, 4, 5] as const)('a Guitar Pro %s file opens with its bars, tuning,
   expect(score.songOrder.map(p => [score.sections.find(s => s.id === p.sectionId)!.name, p.repeat])).toEqual([['Part 1', 1], ['Verse', 2]])
   expect(notes).toEqual([])
 })
-test('techniques of version 5 are read, and grace notes are named as left out', async () => {
+test('techniques of version 5 are read', async () => {
   const song = await readImport(old(5, [
     { string: 2, fret: 7, effects: w => w.b(1, 0).b(1).i(100, 3).i(0, 0).b(0).i(30, 100).b(0).i(60, 0).b(0) },
     { string: 2, fret: 5, effects: w => w.b(2 | 8, 2 | 0x40) },
-    { string: 2, fret: 5, effects: w => w.b(0x10, 8).z(5).b(1 | 16) },
+    { string: 2, fret: 5, effects: w => w.b(0x10, 8).b(3, 6, 1, 2, 0).b(1 | 16) },
     { string: 2, fret: 5, type: 3 },
     { string: 2, fret: 12, effects: w => w.b(0, 0x10).b(1) },
   ])), n = beats(song)
   expect(n[0]).toEqual({ string: 1, fret: 7, bend: { semitones: 2, release: true } })
   expect(n[1]).toEqual({ string: 1, fret: 5, hammerPull: true, letRing: true, vibrato: true })
   expect(song.tracks[0]!.bars[0]!.beats[1]!.palmMute).toBe(true)
-  expect(n[2]).toEqual({ string: 1, fret: 5, slide: 'to-next', slideIn: true })
+  expect(n[2]).toEqual({ string: 1, fret: 5, slide: 'to-next', slideIn: true, grace: { fret: 3, slide: true } })
   expect(n[3]).toMatchObject({ dead: true }); expect(n[4]).toMatchObject({ harmonic: true })
-  expect(toScore(song, 0).notes).toEqual(['Left out: grace notes.'])
+  expect(toScore(song, 0).notes).toEqual([])
 })
 test('a cut-off or damaged file is a clear message', async () => {
   const whole = old(5, [{ string: 1, fret: 3 }])
@@ -149,3 +149,33 @@ test('a small file that grows without end when opened is refused', async () => {
   const xml = gpif().replace('<Beats>0 1 0</Beats>', `<Beats>${many}</Beats>`).replace(/<MasterBars>.*<\/MasterBars>/s, `<MasterBars>${'<MasterBar><Time>4/4</Time><Bars>9 0</Bars></MasterBar>'.repeat(2000)}</MasterBars>`)
   await expect(readImport(await zip('Content/score.gpif', xml, true))).rejects.toThrow('too many notes')
 }, 20000)
+
+test('grace notes, taps, trills, tremolo picking, pinch harmonics and the whammy bar of the newer files', async () => {
+  const prop = (name: string, value = '<Enable/>') => `<Property name="${name}">${value}</Property>`
+  const note = (id: number, fret: number, more = '', props = '') => `<Note id="${id}">${more}<Properties>${prop('String', '<String>5</String>')}${prop('Fret', `<Fret>${fret}</Fret>`)}${props}</Properties></Note>`
+  const beats = [
+    ['<GraceNotes>BeforeBeat</GraceNotes>', 0], ['<Tremolo>1/8</Tremolo>', 1], ['<Whammy originValue="0.000000" middleValue="-150.000000" destinationValue="0.000000"/>', 2],
+    [`<Properties>${prop('WhammyBar')}${prop('WhammyBarOriginValue', '<Float>0</Float>')}${prop('WhammyBarMiddleValue', '<Float>-100</Float>')}${prop('WhammyBarDestinationValue', '<Float>-200</Float>')}</Properties>`, 3],
+    ['<GraceNotes>BeforeBeat</GraceNotes>', 0],
+  ] as const
+  const xml = gpif()
+    .replace(/<Beats>0 1 0<\/Beats>/, '<Beats>0 1 2 3 4</Beats>')
+    .replace(/<Beats><Beat id="0">[\s\S]*?<\/Beats>\n<Notes>[\s\S]*?<\/Notes>\n/, `<Beats>${beats.map(([x, n], i) => `<Beat id="${i}"><Rhythm ref="0"/><Notes>${n}</Notes>${x}</Beat>`).join('')}</Beats>
+<Notes>${note(0, 5, '', prop('Slide', '<Flags>1</Flags>'))}${note(1, 7, '', prop('Tapped'))}${note(2, 9, '<Trill>76</Trill>')}${note(3, 3, '', prop('Harmonic') + prop('HarmonicType', '<HType>Pinch</HType>'))}</Notes>\n`)
+  const song = await readImport(await zip('Content/score.gpif', xml, false)), bar = song.tracks[1]!.bars[0]!.beats
+  expect(bar).toHaveLength(3) // the grace notes are no beats of their own
+  expect(bar[0]).toMatchObject({ tremolo: 32, notes: [{ string: 0, fret: 7, tap: true, grace: { fret: 5, slide: true } }] })
+  // the string sounds 64, a semitone higher with the capo: 76 is its 11th fret
+  expect(bar[1]).toMatchObject({ whammy: { semitones: -3, back: true }, notes: [{ fret: 9, trill: { fret: 11 } }] })
+  expect(bar[2]).toMatchObject({ whammy: { semitones: -4 }, notes: [{ fret: 3, pinch: true }] })
+  expect(bar[2]!.notes[0]!.harmonic ?? bar[2]!.whammy!.back).toBeUndefined()
+  expect([...song.tracks[1]!.leftOut]).toEqual(['grace notes at the end of a bar'])
+})
+test('the same marks in version 5: tremolo picking, a trill, a pinch harmonic', async () => {
+  const song = await readImport(old(5, [
+    { string: 2, fret: 7, effects: w => w.b(0, 4).b(3) }, { string: 2, fret: 5, effects: w => w.b(0, 0x20).b(8, 1) }, { string: 2, fret: 5, effects: w => w.b(0, 0x10).b(4) },
+  ])), bar = song.tracks[0]!.bars[0]!.beats
+  expect(bar[0]!.tremolo).toBe(32)
+  expect(bar[1]!.notes[0]).toEqual({ string: 1, fret: 5, trill: { fret: 8 } })
+  expect(bar[2]!.notes[0]).toEqual({ string: 1, fret: 5, pinch: true })
+})

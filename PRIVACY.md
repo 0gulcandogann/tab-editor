@@ -2,7 +2,7 @@
 
 tab.editor has no account, no advertising, no tracking and no usage statistics. The project runs no server of its own, so nothing you write ever reaches the people who make it.
 
-Your songs, earlier versions, videos and recordings stay on your computer.
+Your songs, riffs, earlier versions, videos and recordings stay on your computer.
 
 ## When the app uses the internet
 
@@ -23,7 +23,7 @@ As with any request on the internet, the other side sees your IP address.
 ## What is kept on your computer
 
 - Songs you save, wherever you save them.
-- The song you are working on, earlier versions, settings and the list of files you opened, in the app's own data folder.
+- The song you are working on, your riffs, earlier versions, settings and the list of files you opened, in the app's own data folder.
 - API keys, if you enter any, in the credential store of your system (Windows Credential Manager, macOS Keychain, Secret Service on Linux).
 
 How to remove all of it is in the README under [Uninstall](README.md#uninstall).

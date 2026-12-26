@@ -2,10 +2,10 @@
  * Reads classic text tab (e|--3--5h7--|). Text tab says which frets and in what order, but not how long
  * they last: the rhythm is guessed from the spacing inside each bar.
  */
-import type { Beat, Duration, Note, TimeSig } from '../core/model'
+import type { Beat, Duration, Note, TimeSig, Tremolo, Whammy } from '../core/model'
 import { TUNINGS } from '../core/tuning'
 import { tuningFromNames } from '../plugins/tabFromImage/answer'
-import { MAX_FRET } from '../core/edits'
+import { MAX_FRET, okWhammy } from '../core/edits'
 import type { ImportedBar, ImportedSong } from './song'
 
 type NewBeat = Omit<Beat, 'id'>
@@ -75,12 +75,13 @@ function findStaves(lines: string[]): { rows: Row[]; from: number; to: number }[
   return groups.filter(g => g.rows.length >= 4)
 }
 
-interface Mark { string: number; at: number; end: number; note: Note }
+interface Mark { string: number; at: number; end: number; note: Note; tremolo?: Tremolo; whammy?: Whammy }
+const PARTS: Record<string, number> = { '': 0, '¼': 0.25, '½': 0.5, '¾': 0.75 }
 
 /** The notes of one string in one bar. */
 function marks(text: string, string: number): Mark[] {
   const out: Mark[] = []
-  let i = 0, slideIn = false, open = ''
+  let i = 0, slideIn = false, open = '', tap = false, grace: Note['grace']
   const last = () => out[out.length - 1]
   while (i < text.length) {
     const c = text[i]!
@@ -96,16 +97,34 @@ function marks(text: string, string: number): Mark[] {
         if (!digits) note.dead = true
         if (open === '(') note.ghost = true
         if (open === '<' || open === '[') note.harmonic = true
+        if (tap || joined === 't') note.tap = true
+        if (grace) note.grace = grace
         if (slideIn) note.slideIn = true
         if (before && (joined === 'h' || joined === 'p' || joined === 'g')) before.note.hammerPull = true
         if (before && (joined === '/' || joined === '\\' || joined === 's')) before.note.slide = 'to-next'
         out.push({ string, at: i, end: i + len, note })
       }
-      slideIn = false
+      slideIn = tap = false
+      grace = undefined
       i += len
       continue
     }
     const near = last()?.end === i ? last()! : null
+    const ahead = text.slice(i, i + 12)
+    if (!near && c === 'g') { // g5h7 or g5/7: a grace note
+      const g = /^g(\d{1,2})([h/])(?=\d|x)/i.exec(ahead)
+      if (g && Number(g[1]) <= MAX_FRET) { grace = { fret: Number(g[1]), ...(g[2] === '/' ? { slide: true } : {}) }; i += g[0].length; continue }
+    }
+    if (!near && c === 't' && /^t[\d[<(]/.test(ahead)) { tap = true; i++; continue }
+    if (near && /^ph(?!\d)/i.test(ahead)) { near.note.pinch = true; delete near.note.harmonic; i = near.end = i + 2; continue }
+    if (near) {
+      const trill = /^tr\(?(\d{1,2})\)?/i.exec(ahead), picked = /^tp(8|16|32)/i.exec(ahead), bar = /^w\(([+-])(\d{0,2})([¼½¾]?)\)(r?)/i.exec(ahead)
+      const end = (trill ?? picked ?? bar)?.[0].length
+      if (trill && Number(trill[1]) <= MAX_FRET) near.note.trill = { fret: Number(trill[1]) }
+      if (picked) near.tremolo = Number(picked[1]) as Tremolo
+      if (bar) { const w: Whammy = { semitones: 2 * (Number(bar[2]) + PARTS[bar[3]!]!) * (bar[1] === '-' ? -1 : 1), ...(bar[4] ? { back: true } : {}) }; if (okWhammy(w)) near.whammy = w }
+      if (end) { i = near.end = i + end; continue }
+    }
     if (c === '[' && near && /^\[\d{1,2}\]/.test(text.slice(i))) { // 2[14]: fretted at 2, touched at 14
       near.note.harmonic = true
       i = near.end = text.indexOf(']', i) + 1
@@ -186,7 +205,8 @@ function readBar(texts: string[], time: TimeSig, muted: (from: number, to: numbe
   return groups.flatMap((g, i): NewBeat[] => {
     const notes = g.map(m => m.note).sort((a, b) => a.string - b.string)
     const pm = muted(g[0]!.at, Math.max(...g.map(m => m.end)))
-    return [{ duration: lengths[i]!.duration, rest: false, notes, ...(pm ? { palmMute: true } : {}) }, ...lengths[i]!.rests.map(rest)]
+    const tremolo = g.find(m => m.tremolo)?.tremolo, whammy = g.find(m => m.whammy)?.whammy
+    return [{ duration: lengths[i]!.duration, rest: false, notes, ...(pm ? { palmMute: true } : {}), ...(tremolo ? { tremolo } : {}), ...(whammy ? { whammy } : {}) }, ...lengths[i]!.rests.map(rest)]
   })
 }
 
@@ -210,6 +230,9 @@ const STANDARD = TUNINGS['Standard E']!, PITCH: Record<string, number> = { c: 0,
 /** How many semitones below E a note name is. */
 const belowE = (name: string) => (4 - PITCH[name[0]!.toLowerCase()]! - (/[#♯]/.test(name[1] ?? '') ? 1 : name[1] ? -1 : 0) + 12) % 12
 
+/** Tab with four or five strings is taken for a bass. */
+const bassOf = (strings: number) => (strings === 4 ? [43, 38, 33, 28] : strings === 5 ? [43, 38, 33, 28, 23] : undefined)
+
 function tuningOf(text: string): number[] | null {
   // the strings themselves, in brackets or alone, say more than any name
   const inside = /\(([^)]*)\)/.exec(text)?.[1]
@@ -217,7 +240,7 @@ function tuningOf(text: string): number[] | null {
     // more may follow: "E A D G B E   key: D major"
     const tight = /^(?:[A-Ga-g][#b♯♭]? ?){4,8}(?![A-Za-z#])/.exec(part.replace(/[\s,\-|/]+/g, ' ').trim())?.[0].trim()
     if (tight) {
-      const names = tight.match(/[A-Ga-g](?:[#♯♭]|b(?![#b♯♭]))?/g)!, tuning = tuningFromNames([...names].reverse())
+      const names = tight.match(/[A-Ga-g](?:[#♯♭]|b(?![#b♯♭]))?/g)!, tuning = tuningFromNames([...names].reverse(), bassOf(names.length))
       if (tuning) return tuning
     }
   }
@@ -274,7 +297,7 @@ export function readTextTab(source: string): ImportedSong | null {
     if (m && num >= 1 && num <= 16 && [2, 4, 8, 16].includes(den)) time = { num, den }
     if (c && Number(c[1]) <= 12) capo = Number(c[1])
     if (t) { const got = tuningOf(t[1]!); if (got) tuning ??= got; else if (!tuning) unclear = true }
-    if (t || c || m) continue
+    if (t || c || m || /^Marks: /.test(line)) continue
     if (isMute(line)) continue // belongs to the staff below
     const h = /^\[([^\]]{1,40})\]\s*(?:[([]?x\s*(\d{1,2})[)\]]?)?$/i.exec(line) ?? (NAMED.test(line) && line.length <= 40 && !/[-|]{3}/.test(line) ? /^(.+?)\s*:?\s*(?:[([]?x\s*(\d{1,2})[)\]]?)?\s*:?$/i.exec(line) : null)
     if (h) { marker = h[1]!.replace(/[:\s]+$/, ''); times = Math.min(16, Number(h[2] ?? 1) || 1); continue }
@@ -287,10 +310,9 @@ export function readTextTab(source: string): ImportedSong | null {
     skipped++
   }
   if (!bars.length) return null
-  const named = labels && tuningFromNames(labels)
+  const bass = bassOf(strings), named = labels && tuningFromNames(labels, bass)
   const fallback = [64, 59, 55, 50, 45, 40, 35, 30].slice(0, strings)
-  const bass = strings === 4 ? [43, 38, 33, 28] : strings === 5 ? [43, 38, 33, 28, 23] : null
-  const used = tuning?.length === strings ? tuning : named ? (bass && labels!.join('').toUpperCase() === (strings === 4 ? 'GDAE' : 'GDAEB') ? bass : named) : bass ?? fallback
+  const used = tuning?.length === strings ? tuning : named ?? bass ?? fallback
   return {
     title, artist, keySignature: 0,
     hints: ['Text tab does not say how long notes last, so the rhythm is a guess from the spacing.',
